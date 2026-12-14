@@ -1,0 +1,22 @@
+# golangci-lint v2 configuration. Run locally with `make lint-go`.
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose   # HTTP response bodies must be closed
+    - errorlint   # errors compared and wrapped the Go 1.13+ way
+    - gosec       # common security mistakes
+    - misspell
+    - noctx       # outgoing HTTP requests must carry a context
+    - revive      # style: exported names documented, and so on
+    - unconvert
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+run:
+  timeout: 3m
