@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "devops-task.labels" . | nindent 4 }}
+spec:
+  # During voluntary disruptions (node drain, cluster upgrade) this many
+  # pods must stay up, so maintenance cannot cause an outage.
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "devops-task.selectorLabels" . | nindent 6 }}

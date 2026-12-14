@@ -1,0 +1,17 @@
+{{- if .Values.serviceMonitor.enabled }}
+# Read by the Prometheus Operator: "scrape the pods behind this Service".
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "devops-task.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "devops-task.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}

@@ -176,3 +176,11 @@ k8s-up: ## Create the local k3d cluster and deploy the app
 .PHONY: k8s-down
 k8s-down: ## Delete the local k3d cluster
 	k3d cluster delete devops-task
+
+.PHONY: helm-lint
+helm-lint: ## Lint the Helm chart and render it for each environment
+	@for values in values.yaml values-staging.yaml values-production.yaml; do \
+		echo "== charts/devops-task ($$values)"; \
+		helm lint --quiet charts/devops-task -f charts/devops-task/$$values || exit 1; \
+		helm template devops-task charts/devops-task -n devops-task -f charts/devops-task/$$values > /dev/null || exit 1; \
+	done

@@ -1,0 +1,11 @@
+# Staging on a real cluster (for example EKS). Rendered and schema-checked
+# in CI; not installed anywhere in this project.
+image:
+  repository: 000000000000.dkr.ecr.us-east-1.amazonaws.com/devops-task/go
+
+config:
+  APP_ENV: staging
+  LOG_LEVEL: debug
+
+ingress:
+  host: devops-task.staging.example.com

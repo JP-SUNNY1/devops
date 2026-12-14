@@ -27,6 +27,7 @@ env:
   TRIVY_VERSION: v0.77.0
   TERRAFORM_VERSION: 1.17.3
   KUBECONFORM_VERSION: v0.8.0
+  HELM_VERSION: v4.3.3
   PROMETHEUS_IMAGE: prom/prometheus:v3.17.0
 
 jobs:
@@ -169,6 +170,10 @@ jobs:
             terraform -chdir="terraform/${stack}" validate
           done
 
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
       - name: Kubernetes manifests render and match the API schema
         run: |
           curl -fsSL -o kubeconform.tar.gz \
@@ -181,6 +186,19 @@ jobs:
             echo "== k8s/overlays/${overlay}"
             kubectl kustomize "k8s/overlays/${overlay}" | ./kubeconform -strict -summary -
           done
+          # The Helm chart describes the same deployment and gets the same check.
+          for values in values.yaml values-staging.yaml values-production.yaml; do
+            echo "== charts/devops-task (${values})"
+            helm lint --quiet charts/devops-task -f "charts/devops-task/${values}"
+            helm template devops-task charts/devops-task -n devops-task -f "charts/devops-task/${values}" |
+              ./kubeconform -strict -summary -
+          done
+          # A release bumps VERSION; the chart must not be left behind.
+          chart_version="$(awk -F'"' '/^appVersion:/ {print $2}' charts/devops-task/Chart.yaml)"
+          if [[ "$chart_version" != "$(cat VERSION)" ]]; then
+            echo "::error::charts/devops-task/Chart.yaml appVersion (${chart_version}) differs from VERSION ($(cat VERSION))"
+            exit 1
+          fi
         env:
           KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
 
