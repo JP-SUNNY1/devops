@@ -1,0 +1,51 @@
+GitHub Actions run 49301137418 (workflow: Release, commit 5f01208, VERSION 1.1.0)
+https://github.com/JP-SUNNY1/devops/actions/runs/49301137418
+Lines copied from the job logs; timestamps removed.
+
+===== job: Build and publish the image =====
+tunnel ready: localhost:4566 -> 127.0.0.1:4566 on the server
+assumed arn:aws:iam::000000000000:role/devops-task-github-deploy for 15 minutes
+image:    localhost:4566/000000000000/us-east-1/devops-task/go
+tags:     localhost:4566/000000000000/us-east-1/devops-task/go:sha-5f01208, localhost:4566/000000000000/us-east-1/devops-task/go:1.1.0
+version:  1.1.0 (new release: true, already published: false)
+#13 [linux/arm64 stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#14 [linux/amd64 build 1/6] FROM docker.io/library/golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+#15 [linux/amd64 stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#26 [linux/amd64 stage-1 2/2] COPY --from=build /out/server /server
+#28 [linux/arm64 stage-1 2/2] COPY --from=build /out/server /server
+#30 pushing manifest for localhost:4566/000000000000/us-east-1/devops-task/go:sha-5f01208@sha256:ba8cf193a5869c5059bf0e9915e208a9017a1dfb84fe4d6d669d370648a7a842 2.7s done
+#30 pushing manifest for localhost:4566/000000000000/us-east-1/devops-task/go:1.1.0@sha256:ba8cf193a5869c5059bf0e9915e208a9017a1dfb84fe4d6d669d370648a7a842 1.9s done
+
+===== job: Staging / Deploy to staging =====
+tunnel ready: localhost:4566 -> 127.0.0.1:4566 on the server
+tunnel ready: localhost:18080 -> 127.0.0.1:30000 on the server
+assumed arn:aws:iam::000000000000:role/devops-task-github-deploy for 15 minutes
+[ssm-deploy] target instance: i-818cacaf2fd703bb2 (staging)
+[ssm-deploy] command id: abf28dd4-7d25-4555-8de5-72baad568e33
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-5f01208
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-f37b23e
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] DEPLOY_RESULT=success (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-5f01208)
+[ssm-deploy] status=Success exit_code=0
+[ssm-deploy] release of sha-5f01208 succeeded
+health: ok (attempt 1)
+root:   {"message":"Hello from DevOps Task!","status":"running","version":"1.1.0"}
+smoke test passed
+
+===== job: Production / Deploy to production =====
+tunnel ready: localhost:4566 -> 127.0.0.1:4566 on the server
+tunnel ready: localhost:18080 -> 127.0.0.1:30001 on the server
+assumed arn:aws:iam::000000000000:role/devops-task-github-deploy for 15 minutes
+[ssm-deploy] target instance: i-1de41154834c9cb6b (production)
+[ssm-deploy] command id: c24b2260-ab45-474f-88ec-ea7bd494377e
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-5f01208
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-f37b23e
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] DEPLOY_RESULT=success (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-5f01208)
+[ssm-deploy] status=Success exit_code=0
+[ssm-deploy] release of sha-5f01208 succeeded
+health: ok (attempt 1)
+root:   {"message":"Hello from DevOps Task!","status":"running","version":"1.1.0"}
+smoke test passed
