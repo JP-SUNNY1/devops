@@ -1,0 +1,6 @@
+# Backend settings for a real AWS account. Copy to aws.s3.tfbackend and set
+# the bucket created by the bootstrap stack.
+bucket       = "<your-unique-state-bucket-name>"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true

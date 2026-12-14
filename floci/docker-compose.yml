@@ -1,0 +1,42 @@
+# Floci: a free, open-source emulator of the AWS APIs (https://floci.io).
+#
+# This project has no real AWS account behind it, so Terraform and the deploy
+# pipeline talk to Floci instead. Floci speaks the real AWS wire protocol, so
+# the Terraform code and AWS CLI calls are the same ones real AWS would get.
+#
+#   docker compose -f floci/docker-compose.yml up -d
+#   curl http://localhost:4566/_floci/health
+name: floci
+
+services:
+  floci:
+    image: floci/floci:2.6.0
+    ports:
+      # Bound to loopback only. Floci has no authentication and controls the
+      # Docker daemon, so its API must never be reachable from the network.
+      - "127.0.0.1:4566:4566"
+    volumes:
+      # Floci runs each EC2 instance as a real Docker container, which needs
+      # the Docker socket. This is root-equivalent access to the host.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - floci-data:/app/data
+    environment:
+      # Keep emulated resources (and the Terraform state bucket) across restarts.
+      FLOCI_STORAGE_MODE: persistent
+      FLOCI_STORAGE_PERSISTENT_PATH: /app/data
+      # The bootstrap script runs Docker inside the emulated EC2 instance
+      # (Docker-in-Docker), which needs a privileged instance container.
+      # Floci 2.6.0 already runs instances privileged; later releases require
+      # this opt-in. Real EC2 is a VM and has no such requirement.
+      FLOCI_SERVICES_EC2_ALLOW_PRIVILEGED_INSTANCES: "true"
+      # Helper image Floci uses to publish an instance's security-group ports
+      # on the host. Pinned explicitly: left unset, Floci 2.6.0 pulls every
+      # tag of the image.
+      FLOCI_SERVICES_EC2_SOCAT_IMAGE: alpine/socat:1.8.1.3
+      # ECR repository addresses look like localhost:4566/<account>/<region>/<repo>
+      # so Docker pushes over plain HTTP on loopback without extra daemon config.
+      FLOCI_SERVICES_ECR_URI_STYLE: path
+    restart: unless-stopped
+
+volumes:
+  floci-data:

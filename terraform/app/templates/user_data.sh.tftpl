@@ -1,0 +1,28 @@
+#!/bin/bash
+# EC2 user data, rendered by Terraform (terraform/app/main.tf). Runs once as
+# root on first boot. Output goes to /var/log/cloud-init-output.log.
+#
+# It only writes configuration and installs two scripts kept in the repo
+# under scripts/ec2/, so the logic lives in files that are linted and
+# reviewed, not in a template.
+set -euo pipefail
+
+install -d -m 0755 /etc/devops-task
+
+# Read by app-bootstrap and app-deploy. Nothing here is secret.
+cat > /etc/devops-task/app.env <<'APP_ENV_FILE'
+AWS_REGION=${aws_region}
+ECR_REGISTRY_ID=${ecr_registry_id}
+ECR_REPOSITORY=${ecr_repository_name}
+LOG_GROUP=${log_group_name}
+APP_ENV=${environment}
+APP_PORT=${app_port}
+LOG_LEVEL=${log_level}
+APP_ENV_FILE
+
+echo '${bootstrap_script_b64}' | base64 -d > /usr/local/bin/app-bootstrap
+echo '${deploy_script_b64}' | base64 -d > /usr/local/bin/app-deploy
+chmod 0755 /usr/local/bin/app-bootstrap /usr/local/bin/app-deploy
+
+/usr/local/bin/app-bootstrap
+/usr/local/bin/app-deploy '${initial_image_tag}'
