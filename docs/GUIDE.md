@@ -16,7 +16,8 @@ Read it in order. Each step builds on the one before.
 - [6. Observability](#6-observability)
 - [7. The health check script](#7-the-health-check-script)
 - [8. Git workflow](#8-git-workflow)
-- [9. Questions a reviewer may ask](#9-questions-a-reviewer-may-ask)
+- [9. The bonus items](#9-the-bonus-items)
+- [10. Questions a reviewer may ask](#10-questions-a-reviewer-may-ask)
 
 ## 0. The big picture
 
@@ -606,7 +607,188 @@ The history is part of what is assessed.
 - **Nothing secret is ever committed**: `.gitignore` covers `.env`, keys,
   Terraform state and `secret.env`.
 
-## 9. Questions a reviewer may ask
+## 9. The bonus items
+
+Five optional items were added after the seven steps. Each has its own
+branch and pull request (#12 to #17). The README says what was verified;
+this section explains how each one works.
+
+### 9.1 Helm chart
+
+**What Helm is.** A package manager for Kubernetes. A *chart* is a folder
+of manifest templates plus a `values.yaml` with the defaults. `helm install`
+fills the templates with values, sends the result to the cluster and
+records it as a *release*, so it can be upgraded or rolled back as one unit.
+
+**How it differs from Kustomize**, which Step 5 uses. Kustomize starts from
+finished YAML and patches it. Helm starts from templates and fills in
+values. Kustomize is simpler to read; Helm is better when someone else
+installs your application and only wants to set a few values.
+
+The files, in [`charts/devops-task/`](../charts/devops-task):
+
+| File | Purpose |
+|------|---------|
+| `Chart.yaml` | name, `version` of the chart, `appVersion` of the application |
+| `values.yaml` | every setting with its default and a comment |
+| `values-staging.yaml`, `values-production.yaml` | only what differs per environment |
+| `templates/_helpers.tpl` | named snippets (labels, names) used by the other templates |
+| `templates/*.yaml` | one file per Kubernetes object |
+
+Three details worth being able to explain:
+
+- **`checksum/config` annotation.** The pod template carries a hash of the
+  ConfigMap. Change a config value and the hash changes, which changes the
+  pod template, which makes Kubernetes roll the pods. Without it the
+  ConfigMap would change and the running pods would keep the old values.
+- **`replicas` is omitted when the HPA is on.** If the Deployment said
+  `replicas: 2` and the HPA had scaled to 5, every `helm upgrade` would
+  reset it to 2.
+- **`--rollback-on-failure`** (called `--atomic` before Helm 4): if the new
+  pods do not become ready in time, Helm returns to the previous release
+  by itself.
+
+```bash
+make helm-lint          # helm lint, render with each values file, schema check
+```
+
+### 9.2 Tracing
+
+**What a trace is.** Metrics say *how many* requests were slow. Logs say
+*what happened* in one place. A trace follows *one request* through
+everything it touched, as a tree of timed *spans*. This service is a
+single process, so each trace has one span; the value shows when a second
+service is called.
+
+**The pieces.**
+
+- **OpenTelemetry** is the vendor-neutral standard: an SDK in the
+  application and a wire protocol, OTLP.
+- **Tempo** is Grafana's trace store. It receives OTLP and is queried from
+  Grafana with TraceQL, for example `{resource.service.name="devops-task"}`.
+
+**In the code.**
+
+- [`internal/tracing/tracing.go`](../apps/go/internal/tracing/tracing.go)
+  sets up the SDK once at start-up. With no endpoint configured it does
+  nothing, and the default tracer is a no-op that costs almost nothing.
+- [`internal/server/server.go`](../apps/go/internal/server/server.go) wraps
+  the router in `otelhttp.NewHandler`, which starts a span for each
+  request, reads an incoming `traceparent` header, and ends the span when
+  the response is written.
+- The **batch processor** collects finished spans and sends them in groups
+  in the background, so a request never waits for the trace backend. At
+  shutdown, `main` flushes what is left, with a three-second limit.
+
+**The bug the first real run found.** The exporter was given the endpoint
+as its complete URL, so spans went to `/` and Tempo answered 404. The
+OpenTelemetry convention is that `OTEL_EXPORTER_OTLP_ENDPOINT` is a *base*
+URL and each signal adds its own path, `/v1/traces`. The unit tests passed
+because none of them sent a span anywhere. The fix added a test that
+starts a small HTTP server and checks which path is called.
+
+### 9.3 Monitoring on Kubernetes
+
+**What kube-prometheus-stack is.** A Helm chart that installs the
+*Prometheus Operator* together with Prometheus, Grafana, node exporter,
+kube-state-metrics and about 120 ready-made alert rules.
+
+**What an operator changes.** In the Compose stack, scrape targets and
+rules are lines in Prometheus' configuration file. With the operator they
+are Kubernetes objects, and the operator writes the configuration:
+
+| Object | Replaces |
+|--------|----------|
+| `ServiceMonitor` | a `scrape_configs` entry: "scrape the Services with these labels" |
+| `PrometheusRule` | a rules file |
+| `Prometheus` | the Prometheus container and its flags |
+
+So the application's chart ships its own `ServiceMonitor`, and nobody edits
+a central Prometheus configuration to add a new service.
+
+**How Grafana gets the dashboard.** A *sidecar* container in the Grafana
+pod watches for ConfigMaps labelled `grafana_dashboard=1` and loads their
+content. The script creates that ConfigMap from the output of the jq
+filter.
+
+**Why some values are switched off.** k3s runs the scheduler, controller
+manager and etcd replacement inside one process and does not expose their
+metrics separately. The chart would create targets for them that are down
+for ever, and alerts that fire for ever. A monitoring system that is
+always red teaches people to ignore it.
+
+```bash
+make k8s-stack-up        # about 10 minutes the first time, mostly image pulls
+kubectl -n monitoring get secret grafana-admin \
+  -o jsonpath='{.data.admin-password}' | base64 -d      # Grafana password
+make k8s-stack-down
+```
+
+### 9.4 Image signing
+
+**The problem.** The instance pulls whatever the tag points to. Signing
+answers: *was this exact image built by our release pipeline?*
+
+**Keyless signing, step by step.**
+
+1. The job asks GitHub for an OIDC token. It states, signed by GitHub:
+   "this is workflow `release.yml` of repository X, on branch `main`".
+2. Cosign creates a key pair in memory and sends the public key with the
+   token to **Fulcio**, Sigstore's certificate authority. Fulcio returns a
+   certificate, valid for ten minutes, that binds the key to that
+   workflow identity.
+3. Cosign signs the image digest with the private key and throws the key
+   away.
+4. The signature and certificate are recorded in **Rekor**, a public
+   append-only log, and stored in the registry next to the image.
+
+**Verification** checks three things: the signature matches the digest,
+the certificate chains to Sigstore's root, and the identity in the
+certificate is exactly this repository's release workflow on `main`. The
+log entry proves the signature was made while the short-lived certificate
+was valid.
+
+**Why keyless.** A long-lived signing key is one more secret that can
+leak, and whoever has it can sign anything. Here the "secret" is the
+ability to run the release workflow on `main`, so whatever protects `main`
+(pull requests, required checks) protects signing too.
+
+**What is public.** The Rekor entry names the repository and workflow. It
+is permanent. For a public repository that reveals nothing new.
+
+### 9.5 Ansible
+
+**What Ansible is.** A tool that brings machines to a described state over
+SSH. Nothing is installed on the server except Python. A *playbook* lists
+*tasks*; each task calls a *module* (`apt`, `copy`, `ufw`…) that checks
+the current state first and changes something only if needed. That is
+what makes a second run report `changed=0`, and it is called idempotence.
+
+**Why it beats a shell script here.** A script says *do this*. A task says
+*this must be true*. Running a script twice may break something; running
+a playbook twice is the normal way to check for drift.
+
+The layout, in [`ansible/`](../ansible):
+
+| Path | Purpose |
+|------|---------|
+| `site.yml` | the playbook: which roles apply to which hosts |
+| `inventory.example.ini` | the list of servers; the real one is git-ignored |
+| `roles/hardening`, `roles/health_check` | each role has `tasks`, `defaults` (settings) and `handlers` |
+| `requirements.yml` | the two collections the tasks come from |
+
+**Handlers** are tasks that run only when something notified them, and
+once, at the end: fail2ban is restarted only if its configuration changed.
+
+**`--check --diff`** is the dry run: every module reports what it would
+change and shows the difference, without changing anything.
+
+**Why SSH settings go into `00-hardening.conf`.** sshd uses the *first*
+value it reads for each setting. Cloud images ship
+`50-cloud-init.conf` with `PasswordAuthentication yes`. A file that sorts
+after it would be ignored.
+
+## 10. Questions a reviewer may ask
 
 **Why Go for the main service?**
 It compiles to a single static binary, which gives a 30.6 MB image with no
@@ -664,6 +846,35 @@ permissions and the OIDC trust policy are not enforced by the emulator, so
 they are reviewed rather than proven. The cost estimate is from list
 prices, not a bill.
 
+**Why both Kustomize and a Helm chart?**
+Kustomize is the answer to the task's Step 4: plain manifests with
+per-environment patches. The chart is the bonus item, and it is what
+installs the application in the cluster with the monitoring stack, where
+packaging and automatic rollback are useful. CI renders and checks both.
+
+**How do you know an image was built by your pipeline?**
+The release signs the image digest with Cosign, using the job's OIDC
+identity instead of a key. Every deployment verifies that signature
+against the identity of the release workflow on `main` first. A manual
+deployment of an unsigned image fails at that step; the run is linked in
+the README.
+
+**Why is tracing off in staging and production?**
+There is no trace backend next to the EC2 instances. With the endpoint
+unset the service sends nothing. In the Kubernetes stack, where Tempo
+runs, it is on.
+
+**How do you go from a log line to a trace?**
+Every access log line has a `trace_id`. Paste it into Grafana's Explore
+view with the Tempo data source. The span in turn carries the
+`request.id` that the client received in the `X-Request-ID` header.
+
+**Does the firewall protect the containers' ports?**
+No, and that surprises people. Docker publishes ports with its own rules,
+which are evaluated before ufw's. Ports that must stay private are
+published on `127.0.0.1`, or dropped in Docker's `DOCKER-USER` chain.
+
 **What would you do next?**
 Alertmanager so that alerts reach a person, TLS and a load balancer in front
-of the instance, image signing, and a run against a real AWS account.
+of the instance, signature verification on the instance itself, and a run
+against a real AWS account.

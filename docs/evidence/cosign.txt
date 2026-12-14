@@ -1,0 +1,53 @@
+Image signing with Cosign (keyless), from the GitHub Actions logs
+=================================================================
+
+1. Release run 49344725326 (merge of pull request #15), job "Build and publish the image"
+   https://github.com/JP-SUNNY1/devops/actions/runs/49344725326
+
+$ ./scripts/ci/sign-image.sh "$DEPLOY_TAG"
+signing sha-b7d9c6d (sha256:80ac6e97f179fa469858515dd4b4aae30e254e659427e4a82b1737750f203b92)
+[Sigstore's terms-of-use notice: the signature is recorded in a public,
+ permanent transparency log]
+Generating ephemeral keys...
+Signing artifact...
+Pushing signature to: localhost:4566/000000000000/us-east-1/devops-task/go
+
+Verification for localhost:4566/000000000000/us-east-1/devops-task/go@sha256:80ac6e97f179fa469858515dd4b4aae30e254e659427e4a82b1737750f203b92 --
+The following checks were performed on each of these signatures:
+  - The cosign claims were validated
+  - Existence of the claims in the transparency log was verified offline
+  - The code-signing certificate was verified using trusted certificate authority certificates
+signed and verified: sha-b7d9c6d (sha256:80ac6e97f179fa469858515dd4b4aae30e254e659427e4a82b1737750f203b92)
+
+2. Same run, job "Staging / Deploy to staging", step "Verify the image signature"
+
+signature verified: sha-b7d9c6d was signed by the release workflow on main
+
+   Steps of that job:
+   success	Connect to AWS
+   success	Install Cosign
+   success	Verify the image signature
+   success	Release on the instance (SSM Run Command)
+   success	Smoke test from outside
+   skipped	Roll back (smoke test failed)
+   success	Summary
+
+3. Manual Deploy run 49346242368: staging, image-tag=test-nosmoke
+   (an image pushed by hand earlier for a rollback test, so it has no signature)
+   https://github.com/JP-SUNNY1/devops/actions/runs/49346242368
+
+Error: no signatures found
+error during command execution: no signatures found
+##[error]Process completed with exit code 10.
+
+   Steps of that job:
+   success	Connect to AWS
+   success	Install Cosign
+   failure	Verify the image signature
+   skipped	Release on the instance (SSM Run Command)
+   skipped	Smoke test from outside
+   skipped	Roll back (smoke test failed)
+   success	Summary
+
+   Staging afterwards, unchanged:
+   {"message":"Hello from DevOps Task!","status":"running","version":"1.2.0+b7d9c6d"}

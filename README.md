@@ -14,8 +14,22 @@ run on Kubernetes, and monitored with Prometheus, Loki and Grafana.
 | 6 | Server health check script | [`scripts/system_health.sh`](scripts/system_health.sh) |
 | 7 | Documentation | this file, [`docs/GUIDE.md`](docs/GUIDE.md) |
 
-Bonus items included: a webhook alert from the health script (Slack or
-Discord) and an SBOM with build provenance attached to every released image.
+**Bonus items**, all run on the test server and documented under
+[Bonus items](#bonus-items):
+
+| Bonus item | Where |
+|------------|-------|
+| Helm chart | [`charts/devops-task/`](charts/devops-task) |
+| Tracing with OpenTelemetry and Tempo | [`apps/go/internal/tracing/`](apps/go/internal/tracing), [`k8s/monitoring/tempo.yaml`](k8s/monitoring/tempo.yaml) |
+| Monitoring stack on Kubernetes (kube-prometheus-stack) | [`k8s/monitoring/`](k8s/monitoring), [`scripts/k8s-stack-up.sh`](scripts/k8s-stack-up.sh) |
+| Image signing with Cosign | [`scripts/ci/sign-image.sh`](scripts/ci/sign-image.sh), [`scripts/ci/verify-image.sh`](scripts/ci/verify-image.sh) |
+| Ansible playbook for hardening and the health check | [`ansible/`](ansible) |
+| Health script webhook (Slack or Discord) | [`scripts/system_health.sh`](scripts/system_health.sh) |
+| SBOM and build provenance on every released image | [`release.yml`](.github/workflows/release.yml) |
+
+Not done: Alertmanager routing to Slack or Discord. Alerts are evaluated and
+visible in Grafana, but nobody is notified; the steps to add it are in
+[`docs/BONUS-GUIDE.md`](docs/BONUS-GUIDE.md).
 
 > **AWS is emulated.** I do not have an AWS account, so everything that
 > targets AWS (Terraform, ECR, IAM, SSM, CloudWatch Logs, the EC2 instance)
@@ -39,6 +53,7 @@ Discord) and an SBOM with build provenance attached to every released image.
 - [Step 4: Kubernetes](#step-4-kubernetes)
 - [Step 5: observability](#step-5-observability)
 - [Step 6: health check script](#step-6-health-check-script)
+- [Bonus items](#bonus-items)
 - [Design decisions](#design-decisions)
 - [Deployment and rollback strategy](#deployment-and-rollback-strategy)
 - [Security considerations](#security-considerations)
@@ -56,9 +71,9 @@ flowchart LR
 
   subgraph gha[GitHub Actions]
     ci[CI<br/>lint · tests · coverage<br/>hadolint · shellcheck<br/>build · Trivy scan]
-    build[Build once<br/>amd64 + arm64<br/>tags: sha-…, semver]
-    stg[Deploy staging<br/>smoke test]
-    prod[Deploy production<br/>smoke test]
+    build[Build once<br/>amd64 + arm64<br/>tags: sha-…, semver<br/>sign with Cosign]
+    stg[Deploy staging<br/>verify signature<br/>smoke test]
+    prod[Deploy production<br/>verify signature<br/>smoke test]
     ci -->|merge to main| build --> stg --> prod
   end
 
@@ -244,6 +259,10 @@ Behaviour worth knowing:
 | Runtime base | `gcr.io/distroless/static-debian13:nonroot` | `gcr.io/distroless/nodejs26-debian13:nonroot` |
 | Build stage | `golang:1.27.5-alpine3.25` | `node:26.15.0-alpine3.25` |
 
+The Go image was 20.7 MB up to version 1.1.0. The OpenTelemetry SDK and its
+exporter, compiled into the binary for [tracing](#request-tracing-opentelemetry-and-tempo),
+added 10 MB in 1.2.0.
+
 The Node image is large because the distroless Node base alone is 247 MB
 (the `node` binary is 153 MB); the application and its dependencies add
 about 7 MB.
@@ -276,15 +295,16 @@ Three workflows in [`.github/workflows/`](.github/workflows):
 | [`release.yml`](.github/workflows/release.yml) | push to `main` | checks → build → staging → production |
 | [`deploy.yml`](.github/workflows/deploy.yml) | called by the release, or started by hand | release one tag to one environment |
 
-**On a pull request** (`ci.yml`), four jobs run in parallel:
+**On a pull request** (`ci.yml`), these jobs run in parallel:
 
 1. **Go:** `gofmt`, `go vet`, `golangci-lint`, unit tests with the race
    detector, coverage in the job summary and as an artifact.
 2. **Node:** `npm ci`, ESLint, unit tests with coverage.
 3. **Static checks:** hadolint, shellcheck on every script, the health
    script's tests, `terraform fmt` and `validate`, Kubernetes manifests
-   rendered and checked against the API schema (kubeconform), `promtool` on
-   the alert rules, and `docker compose config`.
+   and the Helm chart rendered and checked against the API schema
+   (kubeconform, `helm lint`), `promtool` on the alert rules, `ansible-lint`
+   on the playbook, and `docker compose config`.
 4. **Image** (both services): build, then Trivy. A report lists HIGH and
    CRITICAL findings; a second pass **fails the job on any CRITICAL finding
    that has a fix available**.
@@ -299,8 +319,11 @@ Three workflows in [`.github/workflows/`](.github/workflows):
    emulation is needed. An SBOM and build provenance are attached.
 3. **Push to ECR** with credentials obtained through **GitHub OIDC**. No AWS
    key is stored in GitHub.
-4. **Deploy to staging**, then **production**, each through AWS SSM Run
-   Command, each followed by a smoke test and a rollback path. See
+4. **Sign the image** with Cosign, keyless. See
+   [Image signing with Cosign](#image-signing-with-cosign).
+5. **Deploy to staging**, then **production**. Each deployment first
+   **verifies the signature**, then releases through AWS SSM Run Command,
+   followed by a smoke test and a rollback path. See
    [Deployment and rollback strategy](#deployment-and-rollback-strategy).
 
 ### Image tags
@@ -381,6 +404,9 @@ Then the workflows ran on GitHub, against the emulator on the test server:
 | Release of 1.1.0 ([#9](https://github.com/JP-SUNNY1/devops/pull/9)) | [49301137418](https://github.com/JP-SUNNY1/devops/actions/runs/49301137418) | tags `sha-5f01208` and `1.1.0` pushed; both environments answer `"version":"1.1.0"`. Excerpt: [`pipeline-release.txt`](docs/evidence/pipeline-release.txt) |
 | Broken image released to staging by hand | [49300406120](https://github.com/JP-SUNNY1/devops/actions/runs/49300406120) | red on purpose: the smoke test **on the instance** failed, the deploy script rolled back by itself and the previous version kept serving |
 | Good image released to staging by hand, with an expected version it cannot report | [49303792343](https://github.com/JP-SUNNY1/devops/actions/runs/49303792343) | red on purpose: the smoke test **from the runner** failed, the workflow's rollback step released the previous image again |
+| Release of 1.2.0 with tracing ([#13](https://github.com/JP-SUNNY1/devops/pull/13)) | [49339016639](https://github.com/JP-SUNNY1/devops/actions/runs/49339016639) | tags `sha-1382247` and `1.2.0` pushed; both environments answer `"version":"1.2.0"` |
+| First signed release ([#15](https://github.com/JP-SUNNY1/devops/pull/15)) | [49344725326](https://github.com/JP-SUNNY1/devops/actions/runs/49344725326) | image signed and verified in the build job; staging and production each verified the signature before releasing |
+| Unsigned image released to staging by hand | [49346242368](https://github.com/JP-SUNNY1/devops/actions/runs/49346242368) | red on purpose: *"no signatures found"*, the release step was skipped and staging kept its version. Excerpt: [`cosign.txt`](docs/evidence/cosign.txt) |
 
 Excerpts of both failed runs are in
 [`pipeline-rollback.txt`](docs/evidence/pipeline-rollback.txt). Between them
@@ -839,6 +865,209 @@ A cron alternative is in [`deploy/cron/system-health`](deploy/cron/system-health
 */5 * * * * root /usr/local/bin/system_health.sh --quiet --log-file /var/log/system-health/health_log.txt
 ```
 
+## Bonus items
+
+Five of the optional items are implemented. Each one was run on the test
+server, not only written; the evidence is linked from each part.
+
+### Helm chart
+
+[`charts/devops-task/`](charts/devops-task) packages the same Deployment,
+Service, Ingress, HPA, PodDisruptionBudget, ServiceAccount and ConfigMap as
+the Kustomize base, plus an optional `ServiceMonitor`.
+
+```bash
+helm upgrade --install devops-task charts/devops-task \
+  --namespace devops-task --create-namespace \
+  --values charts/devops-task/values-production.yaml \
+  --set image.tag=1.2.0 \
+  --rollback-on-failure --wait
+```
+
+- **Three values files**: defaults for a local cluster, and
+  `values-staging.yaml` and `values-production.yaml` that change only what
+  differs (image repository, replicas, HPA range, log level, host).
+- **No secret in the chart.** It refers to a Secret that must already exist
+  (`existingSecret`), so no secret value can end up in a values file.
+- **A changed ConfigMap rolls the pods**, through a checksum annotation on
+  the pod template. Without it, a configuration change would wait for the
+  next image change to take effect.
+- `replicas` is left out of the Deployment when autoscaling is on, so an
+  upgrade does not fight the HPA.
+- **CI** runs `helm lint` and renders the chart with each values file
+  through kubeconform, and fails if the chart's `appVersion` drifts from
+  the `VERSION` file. Locally: `make helm-lint`.
+
+The chart is what installs the application in the cluster described below.
+
+### Request tracing (OpenTelemetry and Tempo)
+
+The Go service creates one span per request with the OpenTelemetry SDK and
+sends it over OTLP/HTTP to wherever `OTEL_EXPORTER_OTLP_ENDPOINT` points.
+
+- **Off by default.** With the variable empty, no exporter is created and
+  nothing is sent. Staging and production on EC2 run this way, because
+  there is no trace backend next to them.
+- **Spans are named after the route**, `GET /`, never after the raw path,
+  for the same cardinality reason as the metrics labels. Unknown paths
+  share one name, `GET unmatched`.
+- **`/health` and `/metrics` are not traced.** Probes and scrapes would
+  otherwise be most of the data.
+- **Logs and traces share an id.** Every access log line carries
+  `trace_id`, and the span carries the `request.id` that the client
+  receives in `X-Request-ID`.
+- An incoming W3C `traceparent` header is honoured, so the service joins a
+  trace started by a caller.
+- Export failures are logged as warnings and never fail a request.
+
+The cost is 10 MB of image size. One request, from its log line to its
+trace, on the cluster below
+([`k8s-stack.txt`](docs/evidence/k8s-stack.txt)):
+
+```text
+{"msg":"http_request","method":"GET","route":"/","status":200,"duration_ms":0.046,
+ "request_id":"b8d123993b575c4997980ef953216709","trace_id":"afc5288feacee4ea776ec81117700354"}
+
+resource: deployment.environment.name=local, service.version=1.2.0, service.name=devops-task
+span:     name=GET / kind=SPAN_KIND_SERVER
+          request.id=b8d123993b575c4997980ef953216709
+          http.response.status_code=200
+```
+
+![One trace in Grafana, from Tempo](docs/screenshots/k8s-trace.png)
+
+### Monitoring stack on Kubernetes
+
+[`scripts/k8s-stack-up.sh`](scripts/k8s-stack-up.sh) (`make k8s-stack-up`)
+creates a k3d cluster with one server and two agents and installs, in
+order:
+
+1. **kube-prometheus-stack**, pinned to chart 96.2.1: the Prometheus
+   Operator, Prometheus, Grafana, node exporter and kube-state-metrics.
+   Values: [`kube-prometheus-stack-values.yaml`](k8s/monitoring/kube-prometheus-stack-values.yaml).
+2. **Tempo** 3.1.2 as one StatefulSet with a volume and 72 hours of
+   retention: [`tempo.yaml`](k8s/monitoring/tempo.yaml).
+3. The application's **alert rules** as a `PrometheusRule`
+   ([`prometheusrule.yaml`](k8s/monitoring/prometheusrule.yaml)) and its
+   **dashboard**.
+4. **The application, from the Helm chart**, with its `ServiceMonitor` on
+   and tracing pointed at Tempo.
+
+It needs about 2.5 GB of memory and is a separate cluster from the one
+`make k8s-up` creates for Step 4.
+
+Choices:
+
+- **Control-plane targets that k3s does not expose are switched off**
+  (scheduler, controller manager, etcd, kube-proxy), with their rules.
+  Left on, they would be permanently "down" and the list of firing alerts
+  would never read zero.
+- **The dashboard is derived, not copied.** A jq filter
+  ([`dashboard.jq`](k8s/monitoring/dashboard.jq)) turns the Compose
+  stack's Application dashboard into the Kubernetes one: the job label
+  changes, and the log panels (there is no Loki in the cluster) are
+  replaced by a table of recent traces. One source, so the two cannot
+  drift apart.
+- **Grafana's password is generated at install time** and exists only as a
+  Secret in the cluster. Anonymous access and sign-up are off.
+- **The Kubernetes API is published on the machine itself only**
+  (`--api-port 127.0.0.1:…`). k3d's default is every address.
+- **Alertmanager is off**, and so are the rules that would complain about
+  its absence.
+
+State of the cluster on the test server
+([`k8s-stack.txt`](docs/evidence/k8s-stack.txt)): 21 of 21 scrape targets
+up, both application pods among them; the three application rules loaded
+and healthy; no alert firing; traces arriving in Tempo.
+
+![The Application dashboard in the cluster's Grafana](docs/screenshots/k8s-application.png)
+
+### Image signing with Cosign
+
+**Signing** happens in the release's build job, right after the push
+([`sign-image.sh`](scripts/ci/sign-image.sh)). It is *keyless*: the job's
+GitHub OIDC token is exchanged at Sigstore for a certificate that is valid
+for a few minutes and names this workflow. The signature is stored in the
+registry next to the image and recorded in Sigstore's public transparency
+log. There is no signing key to store, rotate or leak.
+
+**Verification** is the first step of every deployment
+([`verify-image.sh`](scripts/ci/verify-image.sh)). It passes only for a
+signature whose certificate was issued by GitHub's OIDC issuer to
+
+```text
+https://github.com/JP-SUNNY1/devops/.github/workflows/release.yml@refs/heads/main
+```
+
+An image built anywhere else, or by any other workflow or branch, stops
+the job before anything changes on the instance.
+
+- **The digest is signed, not the tag.** A tag is a name; the digest is
+  the content. For the multi-arch image it is the digest of the index,
+  which lists each platform image by its own digest.
+- **Signing is idempotent.** Cosign keeps signatures under a tag derived
+  from the image digest, and this repository's tags are immutable, so the
+  registry refuses a second signature on the same digest. The script
+  verifies first and skips an image that is already signed. This came out
+  of a rehearsal against a throwaway repository, before the first real run.
+- Images published before signing existed (`1.0.0` to `1.2.0`) can no
+  longer be deployed through the workflow. Automatic rollback is not
+  affected: it returns to the image that was running.
+
+Proof, from the pipeline ([`cosign.txt`](docs/evidence/cosign.txt)): the
+[first signed release](https://github.com/JP-SUNNY1/devops/actions/runs/49344725326)
+signed, verified and deployed to both environments; a
+[manual deployment of an unsigned image](https://github.com/JP-SUNNY1/devops/actions/runs/49346242368)
+failed with *"no signatures found"*, its release step was skipped, and
+staging kept serving its version.
+
+On the emulator the registry speaks plain HTTP on localhost, so Cosign is
+told to allow that. The flag is set only when `AWS_ENDPOINT_URL` is set;
+real ECR never needs it.
+
+### Ansible playbook
+
+[`ansible/`](ansible) has one playbook with two roles
+([details](ansible/README.md)):
+
+- **`hardening`**: automatic security updates; SSH with password login off
+  and root by key only; fail2ban; `ufw` dropping everything inbound except
+  a list of ports; conservative kernel network settings.
+- **`health_check`**: installs `scripts/system_health.sh` with its systemd
+  timer, from the files already in this repository.
+
+```bash
+cd ansible
+ansible-galaxy collection install -r requirements.yml
+cp inventory.example.ini inventory.ini     # git-ignored
+ansible-playbook site.yml --check --diff   # dry run
+ansible-playbook site.yml                  # apply; a second run reports changed=0
+```
+
+It is written so that it **cannot lock its user out**: it refuses to turn
+passwords off for a login user without an authorized key, and it opens the
+allowed ports before switching the firewall on.
+
+How it was tested:
+
+| Where | What | Result |
+|-------|------|--------|
+| Throwaway Ubuntu 24.04 container | the full role, SSH included | before, the server offers `publickey,password`; after, only `publickey`; key login still works; second run `changed=0`. [`ansible-container-test.txt`](docs/evidence/ansible-container-test.txt) |
+| The same container | a login user without a key | the playbook stops with a clear message and changes nothing |
+| The test server | everything except SSH (`hardening_manage_ssh=false`: its owner keeps password login) | dry run clean, first run `changed=7`, second run `changed=0`; a new SSH login and every published application still work. [`ansible-server-run.txt`](docs/evidence/ansible-server-run.txt) |
+
+One thing the playbook does **not** solve: ports that Docker publishes
+bypass `ufw`, because Docker writes its own firewall rules ahead of it. On
+the test server those ports are filtered in Docker's `DOCKER-USER` chain
+([`docs/server-setup.md`](docs/server-setup.md)).
+
+### Not done: Alertmanager routing
+
+Alert rules are evaluated in both stacks and visible in Grafana, but
+nothing sends a message. [`docs/BONUS-GUIDE.md`](docs/BONUS-GUIDE.md)
+describes how to add Alertmanager with a Slack or Discord receiver; it has
+not been run.
+
 ## Design decisions
 
 - **Two services, one of them primary.** Go is the deployed service: a
@@ -865,9 +1094,13 @@ A cron alternative is in [`deploy/cron/system-health`](deploy/cron/system-health
   staging cannot read or change production's state.
 - **S3 native state locking** instead of a DynamoDB table: one resource less
   to create and pay for.
-- **Kustomize, not Helm.** The manifests need per-environment patches, not
-  templating or packaging for others. A Helm chart would add a templating
-  language without solving a problem this project has.
+- **Kustomize first, a Helm chart beside it.** The manifests need
+  per-environment patches, not templating, so Step 4 is plain Kustomize.
+  The [Helm chart](#helm-chart) was added as the bonus item and earns its
+  place where packaging matters: one `helm upgrade --install` with a few
+  `--set` flags installs the app next to the monitoring stack, and Helm
+  rolls a failed upgrade back by itself. Both produce the same kinds of
+  objects, and CI renders and schema-checks both.
 - **A separate Compose file for monitoring.** The app can run alone, and the
   two files read more easily than one file with profiles.
 - **Tool versions pinned everywhere**, with Dependabot to move them.
@@ -972,6 +1205,15 @@ is stateless.
 
 - Actions pinned to commit SHAs; minimal `permissions`; a pull request
   cannot obtain AWS credentials or push an image.
+- Released images are signed with Cosign, keyless, and every deployment
+  verifies that the signature was made by this repository's release
+  workflow on `main` before anything changes on the instance.
+
+**Server**
+
+- The [Ansible playbook](#ansible-playbook) turns on automatic security
+  updates, fail2ban and a default-deny firewall, and (where enabled) turns
+  SSH password login off.
 
 **Monitoring**
 
@@ -988,7 +1230,16 @@ is stateless.
 - **The Docker socket** is mounted into cAdvisor and Alloy (see above).
 - **On the emulator, IAM and OIDC restrictions are not enforced**, so those
   policies are reviewed, not proven.
-- Images are not signed.
+- **The signature is verified by the pipeline, not by the instance.**
+  Someone with access to the instance or to SSM could still run an unsigned
+  image. Verifying inside `app-deploy`, or with an admission policy in
+  Kubernetes, would close that.
+- **The test server still accepts SSH password login**, at its owner's
+  choice; the part of the playbook that turns it off was tested in a
+  container.
+- **Grafana of the Kubernetes stack is on the internet over plain HTTP**,
+  protected by its login only. Acceptable for a demo with a random
+  password; a real one sits behind TLS and single sign-on.
 
 ## Monthly AWS cost estimate
 
@@ -1023,15 +1274,18 @@ not for one.
 ## What I would improve with more time
 
 1. **Alert delivery.** Alertmanager with a Slack or Discord receiver,
-   grouping and inhibition. Today alerts fire but nobody is told.
+   grouping and inhibition. Today alerts fire but nobody is told. The steps
+   are written down in [`docs/BONUS-GUIDE.md`](docs/BONUS-GUIDE.md).
 2. **TLS and a load balancer** in front of the instance, and two instances
    so that a release on EC2 is zero-downtime.
-3. **Image signing** with Cosign (keyless, from the pipeline's OIDC
-   identity) and verification on the instance before `app-deploy` runs.
+3. **Signature verification where the image runs**: inside `app-deploy` on
+   the instance and as an admission policy in the cluster, not only in the
+   pipeline.
 4. **A run against real AWS**, to prove the IAM and OIDC policies with a
    denied request and to correct the cost estimate with a bill.
-5. **Tracing.** OpenTelemetry in the service and Tempo, so the walkthrough
-   above can go from a log line to a trace.
+5. **Logs in the cluster**, with Loki and Alloy as a DaemonSet, so the
+   Kubernetes dashboard can go from a trace to its log lines. Today that
+   link exists only by copying the `trace_id`.
 6. **SLO-based alerts** (multi-window burn rate) instead of a fixed 5%
    threshold.
 7. **A Docker socket proxy** for cAdvisor and Alloy.
@@ -1039,8 +1293,8 @@ not for one.
    Conftest for the manifests, and a plan posted on pull requests.
 9. **A larger histogram resolution** below 1 ms, or native histograms, so
    latency percentiles are meaningful for a service this fast.
-10. **Ansible** for server hardening and for installing the health check,
-    instead of the manual steps in `docs/server-setup.md`.
+10. **Sampling for traces.** Every request is traced today, which is right
+    for a demo and too much for real traffic.
 11. **The Node service** through the same release path, if it were to be
     more than a comparison.
 
@@ -1064,6 +1318,13 @@ inside the emulated instance, a rollout demo that printed the wrong version,
 and eight linter findings in the Go code. The commit history shows those
 fixes.
 
+The bonus items went the same way. Run against the real thing, the tracing
+exporter posted to the wrong path and Tempo answered 404; a second
+signature on an image was refused by the registry's immutable tags; the
+Ansible dry run failed on a machine without the packages; CI could not
+resolve an Ansible module that resolved locally; and the cluster's API port
+turned out to be open to the internet. Each has its own commit.
+
 [`docs/GUIDE.md`](docs/GUIDE.md) is the walkthrough of how each part works
 and why it is built that way, written so that I can explain every part of
 this submission.
@@ -1077,6 +1338,9 @@ docker-compose.monitoring.yml   the six monitoring services
 observability/            Prometheus, Loki, Alloy and Grafana configuration
 terraform/                bootstrap, shared and app stacks
 k8s/                      Kustomize base and overlays
+k8s/monitoring/           kube-prometheus-stack values, Tempo, rules, dashboard filter
+charts/devops-task/       the Helm chart
+ansible/                  hardening and health check playbook
 scripts/                  deploy, CI helpers, health check, demos
 deploy/                   systemd units and cron entry for the health check
 floci/                    the AWS emulator used instead of an AWS account
