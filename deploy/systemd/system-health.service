@@ -1,0 +1,46 @@
+# Runs one health check. Started every 5 minutes by system-health.timer.
+#
+# Install:
+#   sudo install -m 0755 scripts/system_health.sh /usr/local/bin/system_health.sh
+#   sudo install -m 0644 deploy/systemd/system-health.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now system-health.timer
+[Unit]
+Description=System health check (CPU, memory, disk, load)
+Documentation=https://github.com/JP-SUNNY1/devops#health-check-script
+
+[Service]
+Type=oneshot
+# Optional settings and the webhook secret (HEALTH_WEBHOOK_URL=...), mode 0600.
+# The leading "-" means the unit still starts when the file does not exist.
+EnvironmentFile=-/etc/default/system-health
+ExecStart=/usr/local/bin/system_health.sh --quiet --log-file /var/log/system-health/health_log.txt
+
+# Exit code 1 means "a warning threshold was exceeded": a finding, not a
+# failed run. Exit code 2 (critical) and 3 (the check could not run) still
+# mark the unit as failed, so `systemctl --failed` shows them.
+SuccessExitStatus=1
+
+# The check only reads /proc and writes one log file, so it runs as a
+# throw-away unprivileged user with a read-only view of the system.
+DynamicUser=yes
+# Creates /var/log/system-health, owned by that user.
+LogsDirectory=system-health
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+# AF_INET/AF_INET6 are needed only for the optional webhook alert.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+# A hung check (for example on a dead NFS mount) is killed, not left behind.
+TimeoutStartSec=60
+Nice=10

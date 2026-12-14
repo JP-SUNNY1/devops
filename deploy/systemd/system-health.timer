@@ -1,0 +1,16 @@
+# Starts system-health.service every 5 minutes.
+[Unit]
+Description=Run the system health check every 5 minutes
+
+[Timer]
+# On the clock (:00, :05, :10 ...), so entries from different servers line up.
+OnCalendar=*:0/5
+# Spread the start over a few seconds so a fleet of servers does not all
+# run at the same instant.
+RandomizedDelaySec=15
+AccuracySec=1s
+# Run once after boot if a run was missed while the machine was off.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
