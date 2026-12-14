@@ -1,0 +1,33 @@
+# --- secrets and local configuration (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+k8s/overlays/*/secret.env
+
+# --- Terraform ---
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+
+# --- Go ---
+/app/server
+/bin/
+coverage.out
+coverage.html
+
+# --- script output ---
+health_log.txt*
+
+# --- editors / OS ---
+.idea/
+.vscode/
+*.swp
+.DS_Store
