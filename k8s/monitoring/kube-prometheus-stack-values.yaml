@@ -15,6 +15,8 @@ kubeEtcd:
 
 defaultRules:
   rules:
+    # No Alertmanager here, so no rules about one.
+    alertmanager: false
     etcd: false
     kubeControllerManager: false
     kubeProxy: false
@@ -26,6 +28,9 @@ defaultRules:
   disabled:
     Watchdog: true
     InfoInhibitor: true
+    # Alertmanager is left out on purpose (below), so "Prometheus is not
+    # connected to any Alertmanager" would fire for ever.
+    PrometheusNotConnectedToAlertmanagers: true
 
 # Alert rules are evaluated by Prometheus and visible in Grafana. Routing
 # them to Slack or Discord needs Alertmanager with a webhook, which is
