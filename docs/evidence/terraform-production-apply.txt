@@ -19,11 +19,11 @@ If you ever set or change modules or backend configuration for Terraform,
 rerun this command to reinitialize your working directory. If you forget, other
 commands will detect it and remind you to do so if necessary.
 source terraform/floci.env && terraform -chdir=terraform/app apply -input=false -auto-approve -var-file=envs/production.tfvars
-data.aws_iam_policy_document.ec2_assume_role: Reading...
-data.aws_ecr_repository.app: Reading...
 data.aws_ssm_parameter.al2023_ami: Reading...
-data.aws_vpc.selected: Reading...
 data.aws_caller_identity.current: Reading...
+data.aws_vpc.selected: Reading...
+data.aws_ecr_repository.app: Reading...
+data.aws_iam_policy_document.ec2_assume_role: Reading...
 data.aws_iam_policy_document.ec2_assume_role: Read complete after 0s [id=2851119427]
 data.aws_caller_identity.current: Read complete after 0s [id=000000000000]
 data.aws_ssm_parameter.al2023_ami: Read complete after 0s [id=/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64]
@@ -377,34 +377,34 @@ aws_iam_role.instance: Creating...
 aws_security_group.app: Creating...
 aws_cloudwatch_log_group.app: Creation complete after 0s [id=/devops-task/production/app]
 data.aws_iam_policy_document.instance: Reading...
-aws_iam_role.instance: Creation complete after 0s [id=devops-task-production-instance]
 data.aws_iam_policy_document.instance: Read complete after 0s [id=2697669070]
+aws_iam_role.instance: Creation complete after 0s [id=devops-task-production-instance]
 aws_iam_role_policy_attachment.ssm_core: Creating...
-aws_iam_instance_profile.instance: Creating...
 aws_iam_role_policy.instance: Creating...
+aws_iam_instance_profile.instance: Creating...
 aws_iam_role_policy_attachment.ssm_core: Creation complete after 0s [id=devops-task-production-instance/arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
 aws_iam_role_policy.instance: Creation complete after 0s [id=devops-task-production-instance:pull-image-and-write-logs]
-aws_security_group.app: Creation complete after 0s [id=sg-470a53a89931a500c]
+aws_security_group.app: Creation complete after 0s [id=sg-6ea65304d3d3c1d54]
 aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Creating...
 aws_vpc_security_group_egress_rule.https: Creating...
-aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Creation complete after 0s [id=sgr-564761f36d1fc925b]
-aws_vpc_security_group_egress_rule.https: Creation complete after 0s [id=sgr-a6e42c57dd39ae60d]
+aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Creation complete after 0s [id=sgr-6c26071c58d85d970]
+aws_vpc_security_group_egress_rule.https: Creation complete after 0s [id=sgr-1832ce7fa7dde14cf]
 aws_iam_instance_profile.instance: Creation complete after 5s [id=devops-task-production-instance]
 aws_instance.app: Creating...
 aws_instance.app: Still creating... [00m10s elapsed]
-aws_instance.app: Creation complete after 10s [id=i-32da3f2d221659882]
+aws_instance.app: Creation complete after 10s [id=i-1de41154834c9cb6b]
 
 Apply complete! Resources: 9 added, 0 changed, 0 destroyed.
 
 Outputs:
 
-app_url = "http://172.31.0.13:8080"
+app_url = "http://172.31.0.11:8080"
 image_repository_url = "localhost:4566/000000000000/us-east-1/devops-task/go"
-instance_id = "i-32da3f2d221659882"
-instance_public_ip = "172.31.0.13"
+instance_id = "i-1de41154834c9cb6b"
+instance_public_ip = "172.31.0.11"
 instance_role_arn = "arn:aws:iam::000000000000:role/devops-task-production-instance"
 log_group_name = "/devops-task/production/app"
-security_group_id = "sg-470a53a89931a500c"
+security_group_id = "sg-6ea65304d3d3c1d54"
 
 $ make tf-plan ENV=production
 source terraform/floci.env && terraform -chdir=terraform/app init -input=false -reconfigure -backend-config=../backend-config/floci.s3.tfbackend -backend-config="key=app/production/terraform.tfstate"
@@ -427,29 +427,29 @@ If you ever set or change modules or backend configuration for Terraform,
 rerun this command to reinitialize your working directory. If you forget, other
 commands will detect it and remind you to do so if necessary.
 source terraform/floci.env && terraform -chdir=terraform/app plan -input=false -var-file=envs/production.tfvars
-data.aws_ecr_repository.app: Reading...
-data.aws_iam_policy_document.ec2_assume_role: Reading...
-data.aws_vpc.selected: Reading...
 data.aws_ssm_parameter.al2023_ami: Reading...
 data.aws_caller_identity.current: Reading...
+data.aws_ecr_repository.app: Reading...
+data.aws_vpc.selected: Reading...
+data.aws_iam_policy_document.ec2_assume_role: Reading...
 aws_cloudwatch_log_group.app: Refreshing state... [id=/devops-task/production/app]
 data.aws_iam_policy_document.ec2_assume_role: Read complete after 0s [id=2851119427]
+aws_iam_role.instance: Refreshing state... [id=devops-task-production-instance]
 data.aws_caller_identity.current: Read complete after 0s [id=000000000000]
 data.aws_ssm_parameter.al2023_ami: Read complete after 0s [id=/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64]
-aws_iam_role.instance: Refreshing state... [id=devops-task-production-instance]
-data.aws_vpc.selected: Read complete after 0s [id=vpc-fb39587624bc3ffaa]
 aws_iam_role_policy_attachment.ssm_core: Refreshing state... [id=devops-task-production-instance/arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
 aws_iam_instance_profile.instance: Refreshing state... [id=devops-task-production-instance]
+data.aws_vpc.selected: Read complete after 0s [id=vpc-fb39587624bc3ffaa]
 data.aws_subnets.selected: Reading...
-aws_security_group.app: Refreshing state... [id=sg-470a53a89931a500c]
+aws_security_group.app: Refreshing state... [id=sg-6ea65304d3d3c1d54]
 data.aws_subnets.selected: Read complete after 0s [id=us-east-1]
-aws_vpc_security_group_egress_rule.https: Refreshing state... [id=sgr-a6e42c57dd39ae60d]
-aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Refreshing state... [id=sgr-564761f36d1fc925b]
+aws_vpc_security_group_egress_rule.https: Refreshing state... [id=sgr-1832ce7fa7dde14cf]
+aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Refreshing state... [id=sgr-6c26071c58d85d970]
 data.aws_ecr_repository.app: Read complete after 0s [id=devops-task/go]
 data.aws_iam_policy_document.instance: Reading...
 data.aws_iam_policy_document.instance: Read complete after 0s [id=2697669070]
 aws_iam_role_policy.instance: Refreshing state... [id=devops-task-production-instance:pull-image-and-write-logs]
-aws_instance.app: Refreshing state... [id=i-32da3f2d221659882]
+aws_instance.app: Refreshing state... [id=i-1de41154834c9cb6b]
 
 No changes. Your infrastructure matches the configuration.
 
