@@ -1,0 +1,47 @@
+# Prometheus scrapes (pulls) metrics over HTTP from each target below.
+global:
+  # 15s is the common default: fine enough to see a spike, cheap enough to keep.
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  # How often the alerting rules are evaluated.
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# Target names are Compose service names, resolved by Docker's DNS on the
+# internal "monitoring" network. Nothing here is reachable from the host.
+scrape_configs:
+  # The application's own request, error and latency metrics.
+  - job_name: app
+    static_configs:
+      - targets: ["app:8080"]
+
+  # Host metrics: CPU, memory, disk, network of the machine itself.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # Per-container metrics: CPU, memory, network of every container.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # cAdvisor exports ~90 series per container. Drop the families no
+      # dashboard or alert here uses to keep Prometheus small.
+      - source_labels: [__name__]
+        regex: container_(tasks_state|memory_failures_total|blkio_.*|fs_(io|read|write|sector|inodes).*|processes|sockets|file_descriptors|threads.*|ulimits_soft|last_seen|scrape_error)
+        action: drop
+
+  # The monitoring stack monitors itself, so "Loki is down" is visible too.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
