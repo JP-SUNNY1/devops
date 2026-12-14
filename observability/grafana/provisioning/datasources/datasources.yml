@@ -1,0 +1,29 @@
+# Data sources are created from this file at start-up (provisioning as code),
+# never by clicking in the UI. `editable: false` also stops UI changes from
+# drifting away from what is in git.
+apiVersion: 1
+
+# Remove data sources that are no longer listed here.
+prune: true
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Matches Prometheus's scrape_interval, so rate() windows are sized correctly.
+      timeInterval: 15s
+      httpMethod: POST
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
