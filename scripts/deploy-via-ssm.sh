@@ -4,6 +4,9 @@
 # through AWS Systems Manager Run Command, and report the outcome.
 #
 # Usage: deploy-via-ssm.sh <environment> <image-tag>
+#        deploy-via-ssm.sh <environment> --rollback
+#
+# --rollback releases the tag that was running before the current one.
 #
 # The instance is found by its tags, so no instance id or IP address is
 # configured anywhere. The actual release logic (pre-flight, swap, smoke
@@ -25,7 +28,7 @@ readonly PROJECT="${PROJECT:-devops-task}"
 readonly WAIT_SECONDS="${WAIT_SECONDS:-300}"
 
 usage() {
-  echo "usage: $(basename "$0") <staging|production> <image-tag>" >&2
+  echo "usage: $(basename "$0") <staging|production> <image-tag>|--rollback" >&2
   exit 2
 }
 
@@ -36,9 +39,15 @@ readonly ENVIRONMENT="$1" TAG="$2"
 
 # The tag ends up inside a shell command on the instance, so it must look
 # like a container tag and nothing else.
-if [[ ! "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+if [[ "$TAG" != "--rollback" && ! "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
   echo "error: '${TAG}' is not a valid image tag" >&2
   exit 2
+fi
+
+if [[ "$TAG" == "--rollback" ]]; then
+  readonly ACTION="rollback"
+else
+  readonly ACTION="release of ${TAG}"
 fi
 
 read -r -a aws_cli <<< "${AWS_CLI:-aws}"
@@ -61,7 +70,7 @@ log "target instance: ${instance_id} (${ENVIRONMENT})"
 command_id="$(aws_ ssm send-command \
   --instance-ids "$instance_id" \
   --document-name AWS-RunShellScript \
-  --comment "deploy ${TAG} to ${ENVIRONMENT}" \
+  --comment "${ACTION} on ${ENVIRONMENT}" \
   --parameters "commands=[\"/usr/local/bin/app-deploy ${TAG}\"],executionTimeout=[\"${WAIT_SECONDS}\"]" \
   --query 'Command.CommandId' --output text)"
 log "command id: ${command_id}"
@@ -95,15 +104,15 @@ log "status=${status} exit_code=${response_code}"
 
 case "${status}/${response_code}" in
   Success/0)
-    log "release of ${TAG} succeeded"
+    log "${ACTION} succeeded"
     exit 0
     ;;
   Failed/1)
-    log "release of ${TAG} FAILED; the previous version was kept or restored"
+    log "${ACTION} FAILED; the previous version was kept or restored"
     exit 1
     ;;
   *)
-    log "release of ${TAG} FAILED and the service may be down (status ${status})"
+    log "${ACTION} FAILED and the service may be down (status ${status})"
     exit 2
     ;;
 esac

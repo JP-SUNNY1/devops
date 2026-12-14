@@ -1,0 +1,258 @@
+# CI: every check a change must pass before it can be merged.
+#
+# Runs on pull requests, and is called by release.yml so that exactly the
+# same checks gate a release.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+
+# The token GitHub gives the jobs can read the repository and nothing else.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of the previous push.
+# Runs on main are never cancelled: a release must not be cut short.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Tool versions, pinned so a run is reproducible. Kept in step with the
+  # Makefile, which runs the same tools locally.
+  GOLANGCI_LINT_VERSION: v2.16.0
+  HADOLINT_IMAGE: hadolint/hadolint:v2.16.1
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.12.0
+  TRIVY_VERSION: v0.77.0
+  TERRAFORM_VERSION: 1.17.3
+  KUBECONFORM_VERSION: v0.8.0
+  PROMETHEUS_IMAGE: prom/prometheus:v3.17.0
+
+jobs:
+  go:
+    name: Go · lint, test, coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/go/go.mod
+          cache-dependency-path: apps/go/go.sum
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            echo "::error::not gofmt-formatted: ${unformatted//$'\n'/ }"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: apps/go
+
+      - name: Unit tests with the race detector
+        run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Coverage report
+        run: |
+          go tool cover -html=coverage.out -o coverage.html
+          {
+            echo "### Go test coverage"
+            echo
+            echo '```'
+            go tool cover -func=coverage.out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-go
+          path: |
+            apps/go/coverage.out
+            apps/go/coverage.html
+          retention-days: 14
+
+  node:
+    name: Node · lint, test, coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.0"
+          cache: npm
+          cache-dependency-path: apps/node/package-lock.json
+
+      # `npm ci` installs exactly what the lockfile says and fails if
+      # package.json and the lockfile disagree. No install scripts run.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests with coverage
+        run: |
+          npm run test:coverage | tee coverage.txt
+          {
+            echo "### Node test coverage"
+            echo
+            echo '```'
+            sed -n '/start of coverage report/,/end of coverage report/p' coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-node
+          path: apps/node/coverage.txt
+          retention-days: 14
+
+  static:
+    name: Lint · Dockerfiles, scripts, Terraform, Kubernetes, alerts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: hadolint (Dockerfiles)
+        run: |
+          for dockerfile in apps/go/Dockerfile apps/node/Dockerfile; do
+            echo "== ${dockerfile}"
+            docker run --rm -i "$HADOLINT_IMAGE" < "$dockerfile"
+          done
+
+      - name: shellcheck (every shell script in the repository)
+        run: |
+          mapfile -t scripts < <(git ls-files '*.sh')
+          printf 'checking %s\n' "${scripts[@]}"
+          docker run --rm -v "$PWD:/mnt" "$SHELLCHECK_IMAGE" -x "${scripts[@]}"
+
+      - name: Tests of system_health.sh
+        run: ./scripts/tests/system_health_test.sh
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Terraform format and validate
+        run: |
+          terraform -chdir=terraform fmt -check -recursive -diff
+          for stack in bootstrap shared app; do
+            echo "== terraform/${stack}"
+            # -backend=false: validate needs the providers, not the state.
+            terraform -chdir="terraform/${stack}" init -backend=false -input=false > /dev/null
+            terraform -chdir="terraform/${stack}" validate
+          done
+
+      - name: Kubernetes manifests render and match the API schema
+        run: |
+          curl -fsSL -o kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf kubeconform.tar.gz kubeconform
+          # The local overlay reads a git-ignored secret.env; CI uses the example.
+          cp k8s/overlays/local/secret.env.example k8s/overlays/local/secret.env
+          for overlay in local staging production; do
+            echo "== k8s/overlays/${overlay}"
+            kubectl kustomize "k8s/overlays/${overlay}" | ./kubeconform -strict -summary -
+          done
+        env:
+          KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+
+      - name: Prometheus configuration and alert rules
+        run: |
+          docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+
+      - name: Compose files are valid
+        run: |
+          cp .env.example .env
+          # A placeholder only so the required variable is set for parsing.
+          echo "GRAFANA_ADMIN_PASSWORD=ci-config-check" >> .env
+          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml --profile node config --quiet
+
+  image:
+    name: Image · build and scan (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [go, node]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: apps/${{ matrix.app }}
+          # Loaded into the runner's Docker so it can be scanned; a pull
+          # request never pushes an image anywhere.
+          load: true
+          push: false
+          tags: devops-task-${{ matrix.app }}:ci
+          build-args: |
+            VERSION=ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max
+
+      - name: Image size
+        run: |
+          size="$(docker image inspect "devops-task-${{ matrix.app }}:ci" --format '{{.Size}}' | numfmt --to=iec-i --suffix=B)"
+          user="$(docker image inspect "devops-task-${{ matrix.app }}:ci" --format '{{.Config.User}}')"
+          echo "### Image \`${{ matrix.app }}\`: ${size}, runs as user ${user}" >> "$GITHUB_STEP_SUMMARY"
+
+      # Report first, gate second: the table shows everything HIGH and
+      # CRITICAL for information, then the gate fails the job on CRITICAL.
+      - name: Trivy report (HIGH and CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: devops-task-${{ matrix.app }}:ci
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: "0"
+
+      - name: Trivy gate (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: devops-task-${{ matrix.app }}:ci
+          severity: CRITICAL
+          # A CRITICAL finding that has no fixed version yet cannot be acted
+          # on by upgrading; it is shown in the report above instead of
+          # blocking every merge until upstream releases a fix.
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          skip-setup-trivy: true

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -24,7 +25,7 @@ func newTestServer(t *testing.T, cfg config.Config) (*Server, *bytes.Buffer) {
 
 func do(t *testing.T, s *Server, method, target string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, target, nil)
+	req := httptest.NewRequestWithContext(context.Background(), method, target, nil)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

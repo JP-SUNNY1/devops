@@ -3,6 +3,7 @@
 # deploy.sh - release one image tag on this host, with automatic rollback.
 #
 # Usage: app-deploy <image-tag>          (for example: app-deploy sha-3f2a9c1)
+#        app-deploy --rollback           (release the previously running tag again)
 #
 # Steps:
 #   1. log in to ECR with the instance role and pull the new image
@@ -29,10 +30,23 @@ readonly HEALTH_TIMEOUT_SECONDS=60
 log() { printf '[deploy] %s\n' "$*"; }
 
 if [[ $# -ne 1 || -z "$1" ]]; then
-  echo "usage: $(basename "$0") <image-tag>" >&2
+  echo "usage: $(basename "$0") <image-tag> | --rollback" >&2
   exit 2
 fi
-readonly TAG="$1"
+
+if [[ "$1" == "--rollback" ]]; then
+  # A rollback is an ordinary release of the tag that ran before the current
+  # one, so it goes through the same pre-flight and smoke test.
+  if [[ ! -s "${STATE_DIR}/previous_image" ]]; then
+    log "DEPLOY_RESULT=failed (no previous release is recorded on this host)"
+    exit 2
+  fi
+  previous_recorded="$(< "${STATE_DIR}/previous_image")"
+  readonly TAG="${previous_recorded##*:}"
+  log "rollback requested: releasing ${TAG} again"
+else
+  readonly TAG="$1"
+fi
 
 # Settings written by Terraform (see terraform/app/templates/user_data.sh.tftpl).
 # shellcheck source=/dev/null

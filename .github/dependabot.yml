@@ -1,0 +1,39 @@
+# Dependabot opens pull requests when a pinned dependency has a new version.
+# Everything in this repository is pinned (action SHAs, image digests, module
+# versions), and this is what keeps those pins from going stale. Each pull
+# request runs the full CI, including the vulnerability scan.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/aws-connect"]
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: gomod
+    directory: /apps/go
+    schedule: { interval: weekly }
+    groups:
+      go-modules: { patterns: ["*"] }
+
+  - package-ecosystem: npm
+    directory: /apps/node
+    schedule: { interval: weekly }
+    groups:
+      npm-packages: { patterns: ["*"] }
+
+  - package-ecosystem: docker
+    directories: ["/apps/go", "/apps/node"]
+    schedule: { interval: weekly }
+
+  - package-ecosystem: docker-compose
+    directories: ["/", "/floci"]
+    schedule: { interval: weekly }
+    groups:
+      compose-images: { patterns: ["*"] }
+
+  - package-ecosystem: terraform
+    directories: ["/terraform/bootstrap", "/terraform/shared", "/terraform/app"]
+    schedule: { interval: weekly }
+    groups:
+      terraform-providers: { patterns: ["*"] }
