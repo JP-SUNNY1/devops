@@ -193,6 +193,15 @@ jobs:
             helm template devops-task charts/devops-task -n devops-task -f "charts/devops-task/${values}" |
               ./kubeconform -strict -summary -
           done
+          # The monitoring add-ons for the cluster. The PrometheusRule kind
+          # comes from an operator, so its schema is not in the core set.
+          echo "== k8s/monitoring"
+          ./kubeconform -strict -summary k8s/monitoring/tempo.yaml
+          ./kubeconform -strict -summary -ignore-missing-schemas k8s/monitoring/prometheusrule.yaml
+          # The Kubernetes dashboard is derived from the Compose one; the
+          # filter must keep producing valid JSON with panels in it.
+          jq -e -f k8s/monitoring/dashboard.jq observability/grafana/dashboards/application.json \
+            | jq -e '(.panels | length) > 10' > /dev/null
           # A release bumps VERSION; the chart must not be left behind.
           chart_version="$(awk -F'"' '/^appVersion:/ {print $2}' charts/devops-task/Chart.yaml)"
           if [[ "$chart_version" != "$(cat VERSION)" ]]; then
@@ -206,6 +215,11 @@ jobs:
         run: |
           docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool "$PROMETHEUS_IMAGE" check config /etc/prometheus/prometheus.yml
+          # The same rule checker for the rules that go into the cluster: the
+          # rule groups are the `spec` of the PrometheusRule object.
+          yq '.spec' k8s/monitoring/prometheusrule.yaml > "$RUNNER_TEMP/k8s-rules.yml"
+          docker run --rm -v "$RUNNER_TEMP/k8s-rules.yml:/rules.yml:ro" \
+            --entrypoint promtool "$PROMETHEUS_IMAGE" check rules /rules.yml
 
       - name: Compose files are valid
         run: |

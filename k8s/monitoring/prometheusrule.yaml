@@ -1,0 +1,61 @@
+# Alert rules for the application on Kubernetes, read by the Prometheus
+# Operator. They are the application rules from
+# observability/prometheus/rules/alerts.yml with one change: on Kubernetes
+# the `job` label is the Service name, devops-task, not `app`.
+#
+# Host, pod and container alerts are not copied: kube-prometheus-stack ships
+# its own set for nodes, pods and the kubelet.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: devops-task
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: devops-task
+spec:
+  groups:
+    - name: devops-task.application
+      rules:
+        - alert: AppDown
+          # No pod of the application can be scraped. A single failed pod
+          # out of several is Kubernetes's job to replace and is not a page.
+          expr: absent(up{job="devops-task"} == 1)
+          # Four failed scrapes in a row: long enough to ignore one slow
+          # scrape or a rolling update, short enough to notice an outage.
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: No devops-task pod is answering scrapes
+            description: Prometheus has not scraped any devops-task pod successfully for one minute.
+
+        - alert: HighErrorRate
+          # Share of requests answered with a 5xx over the last 5 minutes.
+          # The second clause ignores near-idle periods, where one failed
+          # request out of two would otherwise read as 50%.
+          expr: |
+            (
+              sum(rate(http_request_errors_total{job="devops-task"}[5m]))
+              /
+              sum(rate(http_requests_total{job="devops-task"}[5m]))
+            ) > 0.05
+            and
+            sum(rate(http_requests_total{job="devops-task"}[5m])) > 0.1
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: More than 5% of requests are failing
+            description: 'The 5xx share is {{ $value | humanizePercentage }} over the last 5 minutes.'
+
+        - alert: HighLatencyP95
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{job="devops-task"}[5m]))
+            ) > 0.5
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: The slowest 5% of requests take longer than 500 ms
+            description: 'p95 latency is {{ $value | humanizeDuration }}.'

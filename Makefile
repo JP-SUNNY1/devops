@@ -177,6 +177,14 @@ k8s-up: ## Create the local k3d cluster and deploy the app
 k8s-down: ## Delete the local k3d cluster
 	k3d cluster delete devops-task
 
+.PHONY: k8s-stack-up
+k8s-stack-up: ## k3d cluster with the Helm chart, kube-prometheus-stack and Tempo
+	./scripts/k8s-stack-up.sh
+
+.PHONY: k8s-stack-down
+k8s-stack-down: ## Delete that cluster
+	k3d cluster delete devops-stack
+
 .PHONY: helm-lint
 helm-lint: ## Lint the Helm chart and render it for each environment
 	@for values in values.yaml values-staging.yaml values-production.yaml; do \
