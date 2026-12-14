@@ -1,0 +1,242 @@
+# Observability stack: Prometheus, Grafana, Loki, Alloy, Node Exporter, cAdvisor.
+#
+# Layered on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build
+#   (or simply: make up)
+#
+# Network design
+#   monitoring  internal network: containers on it can talk to each other
+#               but have no route to or from the outside world.
+#   default     the ordinary Compose network, used only for published ports.
+#
+# Only Grafana (3000) and the app (8080) publish a port. Prometheus, Loki,
+# Alloy, Node Exporter and cAdvisor are reachable from other containers on
+# the monitoring network and from nowhere else.
+
+# Hardening shared by every service that does not need more.
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # The app joins the monitoring network so Prometheus can scrape it.
+  app:
+    networks:
+      - default
+      - monitoring
+
+  # --- metrics -----------------------------------------------------------------
+  prometheus:
+    <<: *hardening
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Explicit retention: whichever limit is reached first wins. 15 days
+      # covers "how did this look last week"; the size cap protects the disk.
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks:
+      - monitoring
+    read_only: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  # Host metrics (CPU, memory, disk, network of the machine).
+  node-exporter:
+    <<: *hardening
+    image: prom/node-exporter:v1.13.1
+    command:
+      # Read the host's filesystems through the read-only mount below.
+      - --path.rootfs=/host
+      # Ignore pseudo and container filesystems; they are noise on a dashboard.
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|run|var/lib/docker/.+|var/lib/containerd/.+|snap/.+)($$|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|squashfs|sysfs|tmpfs|tracefs)$$
+    # Host access granted, and why:
+    #   pid: host        /proc shows the host's processes and load, not the
+    #                    container's.
+    #   /:/host (ro)     read the host's mounted filesystems for disk usage.
+    #                    Read-only; rslave makes later host mounts visible.
+    # No extra capabilities and no privileged mode are needed.
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    networks:
+      - monitoring
+    read_only: true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+  # Per-container metrics (CPU, memory, network of every container).
+  cadvisor:
+    <<: *hardening
+    image: ghcr.io/google/cadvisor:v0.61.1
+    command:
+      # Only Docker containers, not every cgroup on the host.
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      # Do not turn every container label into a metric label (cardinality);
+      # keep just the Compose service and project.
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
+      # Collectors nothing here uses. disk and diskIO are off because walking
+      # every container's filesystem would need extra privileges.
+      - --disable_metrics=advtcp,cpu_topology,cpuset,disk,diskIO,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp
+    # Host access granted, and why (every mount is read-only):
+    #   /:/rootfs            the host's /proc, to map container processes to
+    #                        their network statistics
+    #   /var/run             the Docker socket, to list containers and read
+    #                        their names, labels and configured limits
+    #   /sys                 the cgroup hierarchy that holds each container's
+    #                        CPU and memory counters
+    #   /var/lib/docker      container metadata and layer information
+    # cAdvisor's documentation suggests `privileged: true` and /dev/kmsg.
+    # Neither is granted: on a cgroup v2 host the mounts above are enough for
+    # CPU, memory and network metrics. What is given up: the OOM-kill event
+    # counter (needs the kernel log) and per-container disk usage.
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - monitoring
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  # --- logs --------------------------------------------------------------------
+  loki:
+    <<: *hardening
+    image: grafana/loki:3.7.11
+    command:
+      - -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  # Log collector: discovers containers through the Docker API, tails their
+  # logs and pushes them to Loki.
+  alloy:
+    <<: *hardening
+    image: grafana/alloy:v1.22.1
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/alloy-data
+      # Do not send anonymous usage statistics to Grafana Labs.
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    # Host access granted, and why:
+    #   docker.sock (ro mount)  list containers and stream their logs. Access
+    #                           to the Docker API is root-equivalent on the
+    #                           host, which is why Alloy sits on the internal
+    #                           network only and publishes no port.
+    # The image runs as root, which is what owns the socket; every Linux
+    # capability is dropped, so it is root in name only inside the container.
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Remembers how far each container's log was read, so a restart
+      # neither loses nor duplicates lines.
+      - alloy-data:/alloy-data
+    networks:
+      - monitoring
+    depends_on:
+      - loki
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  # --- visualisation --------------------------------------------------------------
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:13.4.0
+    environment:
+      # Credentials come from .env (git-ignored). ":?" makes Compose refuse
+      # to start with a clear message if they are missing, instead of
+      # falling back to admin/admin.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER in .env (see .env.example)}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (see .env.example)}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      # Land on the Application dashboard after login.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/application.json
+    volumes:
+      # Data sources and dashboards are provisioned from files in this repo.
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    # The only monitoring component published to the host.
+    ports:
+      - "3000:3000"
+    networks:
+      - default
+      - monitoring
+    depends_on:
+      - prometheus
+      - loki
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+networks:
+  monitoring:
+    # No gateway to the outside: nothing on this network is reachable from
+    # the host or the internet, and nothing on it can call out.
+    internal: true
+
+volumes:
+  prometheus-data:
+  loki-data:
+  grafana-data:
+  alloy-data:
