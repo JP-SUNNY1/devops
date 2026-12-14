@@ -1,0 +1,57 @@
+# Runs the application on http://localhost:8080.
+#
+#   docker compose up -d --build
+#
+# The observability stack lives in docker-compose.monitoring.yml and is
+# layered on top of this file (see the README or `make up`).
+name: devops-task
+
+services:
+  app:
+    build:
+      context: apps/go
+      args:
+        VERSION: ${APP_VERSION:-dev}
+        COMMIT: ${GIT_COMMIT:-local}
+    image: devops-task-go:${APP_VERSION:-dev}
+    environment:
+      PORT: "8080"
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DEBUG_TOKEN: ${DEBUG_TOKEN:-}
+    ports:
+      - "8080:8080"
+    # The image is distroless (no curl), so the binary checks itself.
+    healthcheck:
+      test: ["CMD", "/server", "healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # Restart on crashes and after a reboot, but respect a manual `stop`.
+    restart: unless-stopped
+    # Must be longer than the app's SHUTDOWN_TIMEOUT (10s) so Docker never
+    # SIGKILLs it in the middle of a graceful shutdown.
+    stop_grace_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+          pids: 100
+        reservations:
+          cpus: "0.10"
+          memory: 32M
+    # Runtime hardening: nothing in the container needs to write to disk,
+    # gain privileges or hold Linux capabilities.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Cap local log files; without this json-file logs grow without bound.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
