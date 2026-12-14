@@ -18,7 +18,8 @@ override.tf
 override.tf.json
 
 # --- Go ---
-/app/server
+/apps/go/server
+node_modules/
 /bin/
 coverage.out
 coverage.html
