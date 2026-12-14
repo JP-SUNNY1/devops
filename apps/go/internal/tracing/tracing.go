@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -36,7 +37,10 @@ func Setup(ctx context.Context, endpoint string, svc Service, logger *slog.Logge
 		return func(context.Context) error { return nil }, nil
 	}
 
-	exporter, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpointURL(endpoint))
+	// The endpoint is a base URL, as the OpenTelemetry specification defines
+	// OTEL_EXPORTER_OTLP_ENDPOINT: the signal's own path is added to it.
+	exporter, err := otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpointURL(strings.TrimSuffix(endpoint, "/")+"/v1/traces"))
 	if err != nil {
 		return nil, fmt.Errorf("create the OTLP exporter for %s: %w", endpoint, err)
 	}

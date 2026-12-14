@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -47,5 +49,42 @@ func TestSetupWithEndpointInstallsAProvider(t *testing.T) {
 	// No span was recorded, so there is nothing to flush and shutdown is clean.
 	if err := shutdown(ctx); err != nil {
 		t.Fatalf("shutdown returned an error: %v", err)
+	}
+}
+
+func TestSpansAreSentToTheTracesPathOfTheEndpoint(t *testing.T) {
+	// A stand-in for the trace backend that records where it was called.
+	paths := make(chan string, 1)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case paths <- r.Method + " " + r.URL.Path:
+		default:
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	// A trailing slash on the base URL must not produce a double slash.
+	shutdown, err := Setup(context.Background(), backend.URL+"/", testService, discardLogger())
+	if err != nil {
+		t.Fatalf("Setup returned an error: %v", err)
+	}
+	_, span := otel.Tracer("test").Start(context.Background(), "unit-test")
+	span.End()
+
+	// Shutdown flushes the batch, so the span is sent before it returns.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := shutdown(ctx); err != nil {
+		t.Fatalf("shutdown returned an error: %v", err)
+	}
+
+	select {
+	case got := <-paths:
+		if got != "POST /v1/traces" {
+			t.Errorf("exporter called %q, want %q", got, "POST /v1/traces")
+		}
+	default:
+		t.Fatal("the trace backend received no request")
 	}
 }
