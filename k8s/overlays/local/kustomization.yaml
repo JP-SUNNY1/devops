@@ -1,0 +1,28 @@
+# Local cluster (k3d). Applied with:  kubectl apply -k k8s/overlays/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# The image is built locally and imported into the k3d nodes, so there is
+# no registry in the name.
+images:
+  - name: devops-task-go
+    newName: devops-task-go
+    newTag: 1.0.0
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - APP_ENV=local
+      - LOG_LEVEL=debug
+
+# The Secret is generated from secret.env, which is git-ignored: no secret
+# value is ever committed. Copy secret.env.example to secret.env first
+# (scripts/k8s-up.sh does this and generates a random token).
+secretGenerator:
+  - name: app-secrets
+    envs:
+      - secret.env
