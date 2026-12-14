@@ -40,6 +40,11 @@ on:
         description: Image tag to release, for example sha-3f2a9c1 or 1.0.0
         required: true
         type: string
+      expected-version:
+        description: Version the app must report afterwards (optional). If it reports another one, the release is rolled back
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
