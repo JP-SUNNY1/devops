@@ -1,0 +1,110 @@
+// Grafana Alloy: collects the logs of every container on this Docker host
+// and ships them to Loki.
+//
+// Pipeline:  discovery.docker -> discovery.relabel -> loki.source.docker
+//            -> loki.process -> loki.write
+
+// 1. Ask the Docker daemon which containers exist. New containers are
+//    picked up automatically; nothing has to be listed by hand.
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
+}
+
+// 2. Turn Docker's metadata into a small, fixed set of Loki labels.
+//    Labels are the index: every distinct combination of label values is a
+//    separate stream, so only low-cardinality values belong here.
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  // "/devops-task-app-1" -> container="devops-task-app-1"
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  // Compose service name, e.g. service="app". Stable across restarts and
+  // scaling, unlike the container name or id.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+}
+
+// 3. Tail the log stream of each discovered container.
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.containers.output
+  forward_to    = [loki.process.containers.receiver]
+  relabel_rules = discovery.relabel.containers.rules
+}
+
+// 4. Parse the application's JSON logs. Other containers pass through
+//    unchanged.
+loki.process "containers" {
+  forward_to = [loki.write.loki.receiver]
+
+  stage.match {
+    selector = "{service=~\"app|app-node\"}"
+
+    // Pull fields out of the JSON line into the pipeline's working set.
+    stage.json {
+      expressions = {
+        level      = "level",
+        route      = "route",
+        status     = "status",
+        method     = "method",
+        request_id = "request_id",
+        time       = "time",
+      }
+    }
+
+    // "ERROR" -> "error", so the label matches Grafana's conventions.
+    stage.template {
+      source   = "level"
+      template = "{{ ToLower .Value }}"
+    }
+
+    // level becomes a LABEL: it has four possible values and is what
+    // people filter on first ({service="app", level="error"}).
+    stage.labels {
+      values = {
+        level = "",
+      }
+    }
+
+    // route, status, method and request_id become STRUCTURED METADATA:
+    // attached to each line and filterable (| route="/" | status="500")
+    // but not indexed, so they cannot multiply the number of streams.
+    // request_id is unique per request; as a label it would create one
+    // stream per request.
+    stage.structured_metadata {
+      values = {
+        route      = "",
+        status     = "",
+        method     = "",
+        request_id = "",
+      }
+    }
+
+    // Use the application's own timestamp instead of the time Alloy read
+    // the line, so ordering is exact even after a collector restart.
+    stage.timestamp {
+      source = "time"
+      format = "RFC3339Nano"
+    }
+  }
+}
+
+// 5. Send to Loki over the internal Docker network.
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
