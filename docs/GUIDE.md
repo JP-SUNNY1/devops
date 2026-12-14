@@ -184,7 +184,7 @@ the one binary.
   receives SIGTERM directly. In shell form a shell would be process 1 and
   would not pass the signal on.
 
-The result is **20.7 MB**. A single-stage build on the Go image would be
+The result is **30.6 MB**. A single-stage build on the Go image would be
 over 300 MB and would ship a compiler to production.
 
 **`.dockerignore`** is written as an allow-list: `*` excludes everything,
@@ -609,7 +609,7 @@ The history is part of what is assessed.
 ## 9. Questions a reviewer may ask
 
 **Why Go for the main service?**
-It compiles to a single static binary, which gives a 20.7 MB image with no
+It compiles to a single static binary, which gives a 30.6 MB image with no
 language runtime to patch. The Node version (261 MB) shows the difference.
 
 **Why distroless and not Alpine?**

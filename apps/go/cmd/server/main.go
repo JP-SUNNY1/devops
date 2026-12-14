@@ -25,6 +25,7 @@ import (
 
 	"github.com/jp-sunny1/devops/apps/go/internal/config"
 	"github.com/jp-sunny1/devops/apps/go/internal/server"
+	"github.com/jp-sunny1/devops/apps/go/internal/tracing"
 	"github.com/jp-sunny1/devops/apps/go/internal/version"
 )
 
@@ -65,6 +66,25 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer, read
 		"version", version.Version,
 	)
 
+	shutdownTracing, err := tracing.Setup(ctx, cfg.TracingEndpoint, tracing.Service{
+		Name:        "devops-task",
+		Version:     version.Version,
+		Environment: cfg.Environment,
+	}, logger)
+	if err != nil {
+		return fmt.Errorf("tracing: %w", err)
+	}
+	// Runs after the HTTP server has drained: the spans of the last requests
+	// are sent before the process exits. A trace backend that is down costs
+	// at most these few seconds.
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := shutdownTracing(flushCtx); err != nil {
+			logger.Warn("tracing shutdown", "error", err.Error())
+		}
+	}()
+
 	app := server.New(cfg, logger)
 	httpServer := &http.Server{
 		Handler: app.Handler(),
@@ -90,6 +110,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer, read
 		"commit", version.Commit,
 		"log_level", cfg.LogLevel.String(),
 		"debug_endpoint_enabled", cfg.DebugToken != "",
+		"tracing_enabled", cfg.TracingEndpoint != "",
 	)
 	if ready != nil {
 		ready <- listener.Addr().String()

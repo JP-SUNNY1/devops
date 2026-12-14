@@ -31,6 +31,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DebugToken != "" {
 		t.Errorf("DebugToken = %q, want empty (debug endpoint disabled)", cfg.DebugToken)
 	}
+	if cfg.TracingEndpoint != "" {
+		t.Errorf("TracingEndpoint = %q, want empty (tracing off)", cfg.TracingEndpoint)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -40,6 +43,8 @@ func TestLoadOverrides(t *testing.T) {
 		"APP_ENV":          "production",
 		"SHUTDOWN_TIMEOUT": "25s",
 		"DEBUG_TOKEN":      "s3cret",
+
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://tempo:4318",
 	}))
 	if err != nil {
 		t.Fatalf("Load() returned error: %v", err)
@@ -59,17 +64,22 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.DebugToken != "s3cret" {
 		t.Errorf("DebugToken = %q, want s3cret", cfg.DebugToken)
 	}
+	if cfg.TracingEndpoint != "http://tempo:4318" {
+		t.Errorf("TracingEndpoint = %q, want http://tempo:4318", cfg.TracingEndpoint)
+	}
 }
 
 func TestLoadRejectsInvalidValues(t *testing.T) {
 	cases := map[string]map[string]string{
-		"port not a number":       {"PORT": "eighty"},
-		"port out of range":       {"PORT": "70000"},
-		"port zero":               {"PORT": "0"},
-		"unknown log level":       {"LOG_LEVEL": "loud"},
-		"bad shutdown timeout":    {"SHUTDOWN_TIMEOUT": "soon"},
-		"negative shutdown":       {"SHUTDOWN_TIMEOUT": "-5s"},
-		"environment with spaces": {"APP_ENV": "my env"},
+		"port not a number":          {"PORT": "eighty"},
+		"port out of range":          {"PORT": "70000"},
+		"port zero":                  {"PORT": "0"},
+		"unknown log level":          {"LOG_LEVEL": "loud"},
+		"bad shutdown timeout":       {"SHUTDOWN_TIMEOUT": "soon"},
+		"negative shutdown":          {"SHUTDOWN_TIMEOUT": "-5s"},
+		"environment with spaces":    {"APP_ENV": "my env"},
+		"tracing endpoint no scheme": {"OTEL_EXPORTER_OTLP_ENDPOINT": "tempo:4318"},
+		"tracing endpoint not http":  {"OTEL_EXPORTER_OTLP_ENDPOINT": "ftp://tempo"},
 	}
 	for name, vars := range cases {
 		t.Run(name, func(t *testing.T) {

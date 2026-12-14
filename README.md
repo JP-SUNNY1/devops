@@ -240,7 +240,7 @@ Behaviour worth knowing:
 
 | | Go | Node.js |
 |---|---|---|
-| Final image size | **20.7 MB** | **261 MB** |
+| Final image size | **30.6 MB** | **261 MB** |
 | Runtime base | `gcr.io/distroless/static-debian13:nonroot` | `gcr.io/distroless/nodejs26-debian13:nonroot` |
 | Build stage | `golang:1.27.5-alpine3.25` | `node:26.15.0-alpine3.25` |
 
@@ -842,7 +842,7 @@ A cron alternative is in [`deploy/cron/system-health`](deploy/cron/system-health
 ## Design decisions
 
 - **Two services, one of them primary.** Go is the deployed service: a
-  single static binary gives a 20.7 MB image with no runtime to patch. The
+  single static binary gives a 30.6 MB image with no runtime to patch. The
   Node version shows the same contract in a second stack without doubling
   the infrastructure.
 - **Distroless over Alpine.** No shell and no package manager means less to
