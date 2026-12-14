@@ -1,24 +1,24 @@
 {
-  "timestamp": "2026-12-14T16:36:57+0600",
-  "host": "server-01",
+  "timestamp": "2026-12-14T10:37:22+0000",
+  "host": "a18729982235",
   "status": "HEALTHY",
   "exit_code": 0,
   "cpu": {
-    "usage_percent": 11.8,
+    "usage_percent": 9.1,
     "warning": 90,
     "critical": 97
   },
   "memory": {
-    "usage_percent": 44.5,
-    "used_mb": 6578,
+    "usage_percent": 44.8,
+    "used_mb": 6617,
     "total_mb": 14780,
     "warning": 85,
     "critical": 95
   },
   "load": {
-    "1m": 1.74,
-    "5m": 2.29,
-    "15m": 1.94,
+    "1m": 3.22,
+    "5m": 2.62,
+    "15m": 2.06,
     "cpu_cores": 12
   },
   "disk": {
@@ -26,56 +26,49 @@
     "critical": 90,
     "filesystems": [
       {
-        "mount": "/",
+        "mount": "/etc/hosts",
         "fstype": "ext4",
         "usage_percent": 75,
-        "used_mb": 168142,
+        "used_mb": 168143,
         "size_mb": 238220
-      },
-      {
-        "mount": "/boot/efi",
-        "fstype": "vfat",
-        "usage_percent": 1,
-        "used_mb": 6,
-        "size_mb": 1072
       }
     ]
   },
   "top_processes": [
     {
-      "pid": 6920,
-      "user": "app",
-      "memory_percent": 4.2,
-      "rss_mb": 633,
-      "command": "brave"
+      "pid": 477,
+      "user": "root",
+      "memory_percent": 0.6,
+      "rss_mb": 97,
+      "command": "dockerd"
     },
     {
-      "pid": 349114,
-      "user": "app",
-      "memory_percent": 3.6,
-      "rss_mb": 539,
-      "command": "brave"
+      "pid": 510,
+      "user": "root",
+      "memory_percent": 0.3,
+      "rss_mb": 47,
+      "command": "containerd"
     },
     {
-      "pid": 6799,
-      "user": "app",
-      "memory_percent": 3.1,
-      "rss_mb": 468,
-      "command": "brave"
+      "pid": 4628,
+      "user": "root",
+      "memory_percent": 0.1,
+      "rss_mb": 19,
+      "command": "containerd-shim"
     },
     {
-      "pid": 149385,
-      "user": "app",
-      "memory_percent": 2.6,
-      "rss_mb": 395,
-      "command": "brave"
+      "pid": 4650,
+      "user": "65532",
+      "memory_percent": 0.0,
+      "rss_mb": 9,
+      "command": "server"
     },
     {
-      "pid": 6496,
-      "user": "app",
-      "memory_percent": 2.2,
-      "rss_mb": 331,
-      "command": "brave"
+      "pid": 4606,
+      "user": "root",
+      "memory_percent": 0.0,
+      "rss_mb": 4,
+      "command": "docker-proxy"
     }
   ],
   "alerts": []
