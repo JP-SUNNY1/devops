@@ -1,0 +1,9 @@
+# Allowlist: ignore everything, then re-include only what the build needs.
+# This keeps the build context tiny and makes it impossible to leak .git,
+# .env files or keys into an image layer.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+**/*_test.go
