@@ -1,0 +1,117 @@
+# Values for the kube-prometheus-stack Helm chart on a k3d cluster.
+# Installed by scripts/k8s-stack-up.sh with a pinned chart version.
+
+# k3s runs the control plane as one process and does not expose these
+# components as separate scrape targets. Left enabled, their targets and
+# alerts would be permanently "down".
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+  # Watchdog fires on purpose, all the time, to prove that the path to a
+  # notification system works. There is no such path here (see below), so
+  # it would only make "firing alerts" never read zero.
+  disabled:
+    Watchdog: true
+    InfoInhibitor: true
+
+# Alert rules are evaluated by Prometheus and visible in Grafana. Routing
+# them to Slack or Discord needs Alertmanager with a webhook, which is
+# described in docs/BONUS-GUIDE.md and not set up here.
+alertmanager:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Explicit retention, by time and by size, whichever is reached first.
+    retention: 7d
+    retentionSize: 2GB
+    # By default the operator only picks up ServiceMonitors and rules that
+    # carry this Helm release's label. `false` makes it pick up all of them,
+    # including the application's, which is installed as its own release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    # Keep the data across pod restarts (k3s ships the local-path
+    # provisioner as its default storage class).
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 3Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+      limits:
+        memory: 1Gi
+
+grafana:
+  # The admin user and password come from a Secret that the install script
+  # creates with a random password. Nothing secret is in this file.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # k3s's built-in load balancer publishes the Service on every node; k3d
+  # maps one host port to it. This is the only page of the stack that is
+  # reachable from outside the cluster.
+  service:
+    type: LoadBalancer
+    port: 3000
+  grafana.ini:
+    users:
+      allow_sign_up: false
+    auth.anonymous:
+      enabled: false
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+  # Traces. The Prometheus data source is created by the chart itself.
+  additionalDataSources:
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc:3200
+      editable: false
+  # Dashboards as code: the sidecar loads every ConfigMap labelled
+  # grafana_dashboard=1, in any namespace.
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+    datasources:
+      # No Alertmanager is installed, so no data source should point at one.
+      alertmanager:
+        enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+# k3d nodes are containers whose root filesystem is not a shared mount, which
+# the node exporter's host-root mount requires. Disk metrics of the node are
+# still collected through /proc and /sys.
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: false
