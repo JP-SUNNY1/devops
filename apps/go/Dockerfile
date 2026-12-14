@@ -71,7 +71,10 @@ EXPOSE 8080
 USER 65532:65532
 
 # The image has no curl or wget, so the binary probes itself.
-HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+# During the start period the check runs every second, so a healthy
+# container is reported healthy almost immediately instead of after the
+# first full interval.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --start-interval=1s --retries=3 \
     CMD ["/server", "healthcheck"]
 
 # Exec form: the server is PID 1 and receives SIGTERM directly.

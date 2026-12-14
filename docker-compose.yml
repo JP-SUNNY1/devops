@@ -31,7 +31,8 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
-      start_period: 5s
+      start_period: 10s
+      start_interval: 1s
     # Restart on crashes and after a reboot, but respect a manual `stop`.
     restart: unless-stopped
     # Must be longer than the app's SHUTDOWN_TIMEOUT (10s) so Docker never
@@ -82,7 +83,8 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
-      start_period: 5s
+      start_period: 10s
+      start_interval: 1s
     restart: unless-stopped
     stop_grace_period: 15s
     deploy:
