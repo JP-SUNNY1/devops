@@ -1,0 +1,22 @@
+# Production on a real cluster (for example EKS). Rendered and
+# schema-checked in CI; not installed anywhere in this project.
+image:
+  repository: 000000000000.dkr.ecr.us-east-1.amazonaws.com/devops-task/go
+
+replicaCount: 3
+
+config:
+  APP_ENV: production
+  LOG_LEVEL: info
+
+ingress:
+  host: devops-task.example.com
+
+# More replicas and a higher ceiling than staging.
+autoscaling:
+  minReplicas: 3
+  maxReplicas: 12
+
+# With three replicas, keep two up during node maintenance.
+podDisruptionBudget:
+  minAvailable: 2

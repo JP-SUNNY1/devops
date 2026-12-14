@@ -1,0 +1,66 @@
+# Defaults: a local cluster (k3d). Every number is the one k8s/base uses, so
+# the chart and the Kustomize manifests describe the same deployment.
+
+image:
+  # Built locally and imported into the k3d nodes, so there is no registry.
+  repository: devops-task-go
+  # Empty = the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Used only when autoscaling is off; otherwise the autoscaler owns the count.
+replicaCount: 2
+
+# Non-secret configuration, rendered into a ConfigMap and read by the app
+# as environment variables.
+config:
+  PORT: "8080"
+  APP_ENV: local
+  LOG_LEVEL: debug
+  SHUTDOWN_TIMEOUT: 10s
+
+# Name of a Secret that already exists in the namespace, with the key
+# `debug-token`. The chart never creates it, so a secret value cannot end up
+# in a values file or in the release history. It is optional: without the
+# Secret the fault-injection endpoint simply stays disabled.
+existingSecret: app-secrets
+
+resources:
+  # Requests are what the scheduler reserves and what the autoscaler's CPU
+  # percentage is measured against.
+  requests:
+    cpu: 50m
+    memory: 32Mi
+  # Memory limit = hard kill (OOM); CPU limit = throttling.
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  # Traefik is the ingress controller that ships with k3s/k3d.
+  className: traefik
+  # Empty = answer for any host name (useful when the cluster is reached by
+  # IP address).
+  host: devops-task.localhost
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  # Percentage of the CPU request, averaged over all pods.
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  # Pods that must stay up during node maintenance.
+  minAvailable: 1
+
+# A ServiceMonitor tells the Prometheus Operator (kube-prometheus-stack) to
+# scrape /metrics. Off by default because the resource type only exists in
+# clusters where the operator is installed.
+serviceMonitor:
+  enabled: false
+  interval: 15s
