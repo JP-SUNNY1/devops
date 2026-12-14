@@ -1,0 +1,14 @@
+# Cron alternative to the systemd timer: runs the health check every 5 minutes.
+#
+# Install:
+#   sudo install -m 0755 scripts/system_health.sh /usr/local/bin/system_health.sh
+#   sudo install -m 0644 deploy/cron/system-health /etc/cron.d/system-health
+#
+# --quiet prints only [WARNING] / [CRITICAL] lines, so cron sends mail only
+# when something is wrong. The script does its own log rotation.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=root
+
+# m   h  dom mon dow  user  command
+*/5   *  *   *   *    root  /usr/local/bin/system_health.sh --quiet --log-file /var/log/system-health/health_log.txt
