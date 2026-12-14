@@ -1,0 +1,16 @@
+# Loads every dashboard JSON file from the mounted directory into a
+# "DevOps Task" folder. The files in git are the source of truth.
+apiVersion: 1
+
+providers:
+  - name: devops-task
+    orgId: 1
+    folder: DevOps Task
+    type: file
+    # UI edits cannot be saved over a provisioned dashboard; to change one,
+    # edit, export the JSON and commit it.
+    allowUiUpdates: false
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

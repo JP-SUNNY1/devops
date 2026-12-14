@@ -1,0 +1,122 @@
+# Alerting rules. The reasoning behind every threshold and `for` duration
+# is explained in the README ("Alerting").
+#
+# `for` is how long a condition must stay true before the alert fires. It
+# trades detection speed against noise from short blips.
+groups:
+  - name: application
+    rules:
+      - alert: AppDown
+        # `up` is set by Prometheus itself: 1 if the last scrape worked.
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Application instance {{ $labels.instance }} is down"
+          description: "Prometheus has not been able to scrape {{ $labels.instance }} for 1 minute."
+          runbook: "Check `docker compose ps app` and the container logs in the Application dashboard."
+
+      - alert: HighErrorRate
+        # Share of requests answered with a 5xx over the last 5 minutes.
+        # The second clause ignores near-idle periods, where one failed
+        # request out of two would otherwise read as 50%.
+        expr: |
+          (
+            sum(rate(http_request_errors_total{job="app"}[5m]))
+            /
+            sum(rate(http_requests_total{job="app"}[5m]))
+          ) > 0.05
+          and
+          sum(rate(http_requests_total{job="app"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests are failing"
+          description: "More than 5% of requests returned a 5xx for 5 minutes."
+          runbook: "Open the Application dashboard and read the error logs panel for the same time range."
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="app"}[5m]))
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency is {{ $value | humanizeDuration }}"
+          description: "95th percentile request latency has been above 500 ms for 10 minutes."
+          runbook: "Check the Containers dashboard for CPU throttling or memory pressure on the app container."
+
+  - name: host
+    rules:
+      - alert: HostDiskUsageHigh
+        # Real filesystems only; tmpfs and overlay mounts are excluded.
+        expr: |
+          (
+            1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs"}
+              / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs"}
+          ) > 0.80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+          description: "Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} has been above 80% for 10 minutes."
+          runbook: "Prune unused images (`docker system prune`), then check log and metrics retention."
+
+      - alert: HostDiskWillFillIn4Hours
+        # Linear extrapolation of the last hour: catches a runaway log or a
+        # leak long before the 80% threshold would.
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs"}[1h], 4 * 3600) < 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is predicted to fill within 4 hours"
+          description: "At the current rate {{ $labels.mountpoint }} on {{ $labels.instance }} runs out of space in under 4 hours."
+          runbook: "Find what is growing with `du -xh --max-depth=2 <mountpoint> | sort -h | tail`."
+
+      - alert: HostMemoryHigh
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host memory is {{ $value | humanizePercentage }} used"
+          description: "Less than 10% of memory has been available for 10 minutes."
+          runbook: "Open the Containers dashboard to see which container is using the memory."
+
+  - name: containers
+    rules:
+      - alert: ContainerMemoryNearLimit
+        # Working set is what the kernel counts against the limit before it
+        # OOM-kills the container. Containers without a limit report 0 and
+        # are excluded.
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0)
+          ) > 0.90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is using {{ $value | humanizePercentage }} of its memory limit"
+          description: "{{ $labels.name }} has been above 90% of its memory limit for 5 minutes and is close to being OOM-killed."
+          runbook: "Look for a leak in the Containers dashboard; raise the limit only if the growth is legitimate."
+
+  - name: monitoring
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up{job!="app"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring target {{ $labels.job }} is down"
+          description: "{{ $labels.job }} ({{ $labels.instance }}) has not been scrapable for 5 minutes, so part of the monitoring data is missing."
+          runbook: "Check `docker compose ps` for the monitoring services."
