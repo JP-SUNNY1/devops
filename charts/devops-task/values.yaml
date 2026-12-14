@@ -19,6 +19,11 @@ config:
   LOG_LEVEL: debug
   SHUTDOWN_TIMEOUT: 10s
 
+# OpenTelemetry tracing. Empty = off. Set it to the base URL of an OTLP/HTTP
+# receiver in the cluster, for example http://tempo.monitoring.svc:4318.
+tracing:
+  endpoint: ""
+
 # Name of a Secret that already exists in the namespace, with the key
 # `debug-token`. The chart never creates it, so a secret value cannot end up
 # in a values file or in the release history. It is optional: without the
