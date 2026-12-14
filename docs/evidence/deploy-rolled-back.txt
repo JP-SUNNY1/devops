@@ -1,0 +1,28 @@
+$ make deploy ENV=production TAG=test-nosmoke
+source terraform/floci.env && AWS_CLI='docker run --rm --network host -e AWS_ENDPOINT_URL=http://localhost:4566 -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_DEFAULT_REGION=us-east-1 -e AWS_PAGER= public.ecr.aws/aws-cli/aws-cli:2.43.7' ./scripts/deploy-via-ssm.sh production test-nosmoke
+[ssm-deploy] target instance: i-32da3f2d221659882 (production)
+[ssm-deploy] command id: 244c5ccc-be1e-4b34-b7f8-49e94b421e56
+----- output from i-32da3f2d221659882 -----
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:test-nosmoke
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.1
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] smoke test FAILED for localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:test-nosmoke; last log lines:
+[deploy] rolling back to localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.1
+[deploy] DEPLOY_RESULT=rolled_back (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.1)
+
+----- stderr -----
+curl: (56) Recv failure: Connection reset by peer
+curl: (56) Recv failure: Connection reset by peer
+curl: (56) Recv failure: Connection reset by peer
+curl: (56) Recv failure: Connection reset by peer
+curl: (56) Recv failure: Connection reset by peer
+curl: (56) Recv failure: Connection reset by peer
+--------------------------------------
+[ssm-deploy] status=Failed exit_code=1
+[ssm-deploy] release of test-nosmoke FAILED; the previous version was kept or restored
+make: *** [Makefile:164: deploy] Error 1
+
+$ curl -s http://localhost:30001/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+

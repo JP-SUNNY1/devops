@@ -1,0 +1,380 @@
+$ make tf-plan ENV=production
+source terraform/floci.env && terraform -chdir=terraform/app init -input=false -reconfigure -backend-config=../backend-config/floci.s3.tfbackend -backend-config="key=app/production/terraform.tfstate"
+Initializing the backend...
+
+Successfully configured the backend "s3"! Terraform will automatically
+use this backend unless the backend configuration changes.
+
+Initializing provider plugins...
+- Reusing version 6.75.0 of hashicorp/aws from the dependency lock file
+- Using previously-installed hashicorp/aws v6.75.0
+
+Terraform has been successfully initialized!
+
+You may now begin working with Terraform. Try running "terraform plan" to see
+any changes that are required for your infrastructure. All Terraform commands
+should now work.
+
+If you ever set or change modules or backend configuration for Terraform,
+rerun this command to reinitialize your working directory. If you forget, other
+commands will detect it and remind you to do so if necessary.
+source terraform/floci.env && terraform -chdir=terraform/app plan -input=false -var-file=envs/production.tfvars
+data.aws_caller_identity.current: Reading...
+data.aws_iam_policy_document.ec2_assume_role: Reading...
+data.aws_ssm_parameter.al2023_ami: Reading...
+data.aws_ecr_repository.app: Reading...
+data.aws_vpc.selected: Reading...
+data.aws_iam_policy_document.ec2_assume_role: Read complete after 0s [id=2851119427]
+data.aws_caller_identity.current: Read complete after 0s [id=000000000000]
+data.aws_vpc.selected: Read complete after 0s [id=vpc-fb39587624bc3ffaa]
+data.aws_ssm_parameter.al2023_ami: Read complete after 0s [id=/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64]
+data.aws_subnets.selected: Reading...
+data.aws_subnets.selected: Read complete after 0s [id=us-east-1]
+data.aws_ecr_repository.app: Read complete after 0s [id=devops-task/go]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # data.aws_iam_policy_document.instance will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "instance" {
+      + id            = (known after apply)
+      + json          = (known after apply)
+      + minified_json = (known after apply)
+
+      + statement {
+          + actions   = [
+              + "ecr:GetAuthorizationToken",
+            ]
+          + resources = [
+              + "*",
+            ]
+          + sid       = "EcrLogin"
+        }
+      + statement {
+          + actions   = [
+              + "ecr:BatchCheckLayerAvailability",
+              + "ecr:BatchGetImage",
+              + "ecr:GetDownloadUrlForLayer",
+            ]
+          + resources = [
+              + "arn:aws:ecr:us-east-1:000000000000:repository/devops-task/go",
+            ]
+          + sid       = "PullApplicationImage"
+        }
+      + statement {
+          + actions   = [
+              + "logs:CreateLogStream",
+              + "logs:PutLogEvents",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "WriteApplicationLogs"
+        }
+    }
+
+  # aws_cloudwatch_log_group.app will be created
+  + resource "aws_cloudwatch_log_group" "app" {
+      + arn                         = (known after apply)
+      + deletion_protection_enabled = (known after apply)
+      + id                          = (known after apply)
+      + log_group_class             = (known after apply)
+      + name                        = "/devops-task/production/app"
+      + name_prefix                 = (known after apply)
+      + region                      = "us-east-1"
+      + retention_in_days           = 30
+      + skip_destroy                = false
+      + tags_all                    = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+    }
+
+  # aws_iam_instance_profile.instance will be created
+  + resource "aws_iam_instance_profile" "instance" {
+      + arn         = (known after apply)
+      + create_date = (known after apply)
+      + id          = (known after apply)
+      + name        = "devops-task-production-instance"
+      + name_prefix = (known after apply)
+      + path        = "/"
+      + role        = "devops-task-production-instance"
+      + tags_all    = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+      + unique_id   = (known after apply)
+    }
+
+  # aws_iam_role.instance will be created
+  + resource "aws_iam_role" "instance" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRole"
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Service = "ec2.amazonaws.com"
+                        }
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "Role of the production application instance"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "devops-task-production-instance"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role_policy.instance will be created
+  + resource "aws_iam_role_policy" "instance" {
+      + id          = (known after apply)
+      + name        = "pull-image-and-write-logs"
+      + name_prefix = (known after apply)
+      + policy      = (known after apply)
+      + role        = (known after apply)
+    }
+
+  # aws_iam_role_policy_attachment.ssm_core will be created
+  + resource "aws_iam_role_policy_attachment" "ssm_core" {
+      + id         = (known after apply)
+      + policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      + role       = "devops-task-production-instance"
+    }
+
+  # aws_instance.app will be created
+  + resource "aws_instance" "app" {
+      + ami                                  = "ami-0abcdef1234567891"
+      + arn                                  = (known after apply)
+      + associate_public_ip_address          = (known after apply)
+      + availability_zone                    = (known after apply)
+      + disable_api_stop                     = (known after apply)
+      + disable_api_termination              = (known after apply)
+      + ebs_optimized                        = (known after apply)
+      + enable_primary_ipv6                  = (known after apply)
+      + force_destroy                        = false
+      + get_password_data                    = false
+      + host_id                              = (known after apply)
+      + host_resource_group_arn              = (known after apply)
+      + iam_instance_profile                 = "devops-task-production-instance"
+      + id                                   = (known after apply)
+      + instance_initiated_shutdown_behavior = (known after apply)
+      + instance_lifecycle                   = (known after apply)
+      + instance_state                       = (known after apply)
+      + instance_type                        = "t3.small"
+      + ipv6_address_count                   = (known after apply)
+      + ipv6_addresses                       = (known after apply)
+      + key_name                             = (known after apply)
+      + monitoring                           = true
+      + outpost_arn                          = (known after apply)
+      + password_data                        = (known after apply)
+      + placement_group                      = (known after apply)
+      + placement_group_id                   = (known after apply)
+      + placement_partition_number           = (known after apply)
+      + primary_network_interface_id         = (known after apply)
+      + private_dns                          = (known after apply)
+      + private_ip                           = (known after apply)
+      + public_dns                           = (known after apply)
+      + public_ip                            = (known after apply)
+      + region                               = "us-east-1"
+      + secondary_private_ips                = (known after apply)
+      + security_groups                      = (known after apply)
+      + source_dest_check                    = true
+      + spot_instance_request_id             = (known after apply)
+      + subnet_id                            = "subnet-07638770525336acb"
+      + tags                                 = {
+          + "Name" = "devops-task-production-app"
+        }
+      + tags_all                             = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Name"        = "devops-task-production-app"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+      + tenancy                              = (known after apply)
+      + user_data                            = <<-EOT
+            #!/bin/bash
+            # EC2 user data, rendered by Terraform (terraform/app/main.tf). Runs once as
+            # root on first boot. Output goes to /var/log/cloud-init-output.log.
+            #
+            # It only writes configuration and installs two scripts kept in the repo
+            # under scripts/ec2/, so the logic lives in files that are linted and
+            # reviewed, not in a template.
+            set -euo pipefail
+            
+            install -d -m 0755 /etc/devops-task
+            
+            # Read by app-bootstrap and app-deploy. Nothing here is secret.
+            cat > /etc/devops-task/app.env <<'APP_ENV_FILE'
+            AWS_REGION=us-east-1
+            ECR_REGISTRY_ID=000000000000
+            ECR_REPOSITORY=devops-task/go
+            LOG_GROUP=/devops-task/production/app
+            APP_ENV=production
+            APP_PORT=8080
+            LOG_LEVEL=info
+            APP_ENV_FILE
+            
+            echo 'IyEvdXNyL2Jpbi9lbnYgYmFzaAojCiMgYm9vdHN0cmFwLnNoIC0gb25lLXRpbWUgaG9zdCBwcmVwYXJhdGlvbiwgcnVuIGJ5IEVDMiB1c2VyIGRhdGEgb24gZmlyc3QgYm9vdC4KIwojIEluc3RhbGxzIERvY2tlciBhbmQgdGhlIEFXUyBDTEkgYW5kIHN0YXJ0cyB0aGUgRG9ja2VyIGRhZW1vbi4gSXQgZG9lcyBub3QKIyBzdGFydCB0aGUgYXBwbGljYXRpb247IHVzZXIgZGF0YSBjYWxscyBkZXBsb3kuc2ggZm9yIHRoYXQsIHdoaWNoIGlzIHRoZQojIHNhbWUgc2NyaXB0IHRoZSBDSS9DRCBwaXBlbGluZSB1c2VzIGZvciBldmVyeSBsYXRlciByZWxlYXNlLgojCiMgSW5zdGFsbGVkIG9uIHRoZSBpbnN0YW5jZSBhcyAvdXNyL2xvY2FsL2Jpbi9hcHAtYm9vdHN0cmFwLgpzZXQgLWV1byBwaXBlZmFpbAoKbG9nKCkgeyBwcmludGYgJ1tib290c3RyYXBdICVzXG4nICIkKiI7IH0KCiMgU2V0dGluZ3Mgd3JpdHRlbiBieSBUZXJyYWZvcm0gKHNlZSB0ZXJyYWZvcm0vYXBwL3RlbXBsYXRlcy91c2VyX2RhdGEuc2gudGZ0cGwpLgojIHNoZWxsY2hlY2sgc291cmNlPS9kZXYvbnVsbApzb3VyY2UgL2V0Yy9kZXZvcHMtdGFzay9hcHAuZW52Cgpsb2cgImluc3RhbGxpbmcgZG9ja2VyIGFuZCB0aGUgYXdzIGNsaSIKZG5mIGluc3RhbGwgLXkgLXEgZG9ja2VyIGF3c2NsaS0yCgojIERvY2tlciBkYWVtb24gc2V0dGluZ3M6CiMgLSBsaXZlLXJlc3RvcmUga2VlcHMgY29udGFpbmVycyBydW5uaW5nIHdoaWxlIHRoZSBkYWVtb24gcmVzdGFydHMgKHVwZ3JhZGVzKQojIC0gbG9nIGxpbWl0cyBhcHBseSB0byBhbnkgY29udGFpbmVyIHRoYXQgZG9lcyBub3QgdXNlIHRoZSBhd3Nsb2dzIGRyaXZlcgppbnNlY3VyZV9yZWdpc3RyaWVzPSIiCmlmIFtbIC1uICIke0FXU19FTkRQT0lOVF9VUkw6LX0iIF1dOyB0aGVuCiAgIyBFTVVMQVRPUiBPTkxZLiBBV1NfRU5EUE9JTlRfVVJMIGlzIHNldCBieSBGbG9jaSBpbnNpZGUgaXRzIGVtdWxhdGVkCiAgIyBpbnN0YW5jZXMgYW5kIG5ldmVyIG9uIHJlYWwgRUMyLiBGbG9jaSdzIEVDUiBpcyBzZXJ2ZWQgb3ZlciBwbGFpbiBIVFRQLAogICMgc28gRG9ja2VyIGhhcyB0byBiZSB0b2xkIHRvIGFjY2VwdCBpdC4gUmVhbCBFQ1IgaXMgYWx3YXlzIEhUVFBTLgogIGluc2VjdXJlX3JlZ2lzdHJpZXM9IlwiJHtBV1NfRU5EUE9JTlRfVVJMIyo6Ly99XCIiCiAgbG9nICJlbXVsYXRvciBkZXRlY3RlZDogYWxsb3dpbmcgcGxhaW4tSFRUUCByZWdpc3RyeSAke0FXU19FTkRQT0lOVF9VUkwjKjovL30iCmZpCgppbnN0YWxsIC1kIC1tIDA3NTUgL2V0Yy9kb2NrZXIKY2F0ID4gL2V0Yy9kb2NrZXIvZGFlbW9uLmpzb24gPDxKU09OCnsKICAibGl2ZS1yZXN0b3JlIjogdHJ1ZSwKICAibG9nLWRyaXZlciI6ICJqc29uLWZpbGUiLAogICJsb2ctb3B0cyI6IHsgIm1heC1zaXplIjogIjEwbSIsICJtYXgtZmlsZSI6ICIzIiB9LAogICJpbnNlY3VyZS1yZWdpc3RyaWVzIjogWyR7aW5zZWN1cmVfcmVnaXN0cmllc31dCn0KSlNPTgoKaWYgW1sgLWQgL3J1bi9zeXN0ZW1kL3N5c3RlbSBdXTsgdGhlbgogICMgUmVhbCBFQzI6IHN5c3RlbWQgc3RhcnRzIERvY2tlciBub3cgYW5kIGFnYWluIGFmdGVyIGV2ZXJ5IHJlYm9vdC4KICBzeXN0ZW1jdGwgZW5hYmxlIC0tbm93IGRvY2tlcgplbHNlCiAgIyBFTVVMQVRPUiBPTkxZLiBBIEZsb2NpIGluc3RhbmNlIGlzIGEgY29udGFpbmVyIHdpdGhvdXQgc3lzdGVtZCwgc28gdHdvCiAgIyB0aGluZ3Mgc3lzdGVtZCB3b3VsZCBkbyBhcmUgZG9uZSBieSBoYW5kLgogICMKICAjIDEuIGNncm91cCB2MiBvbmx5IGxldHMgYSBncm91cCBoYW5kIHJlc291cmNlIGNvbnRyb2xsZXJzIHRvIGl0cyBjaGlsZHJlbgogICMgICAgd2hlbiBpdCBob2xkcyBubyBwcm9jZXNzZXMgaXRzZWxmLiBNb3ZlIGV2ZXJ5dGhpbmcgaW50byBhIGNoaWxkIGdyb3VwCiAgIyAgICBhbmQgZW5hYmxlIHRoZSBjb250cm9sbGVycywgb3RoZXJ3aXNlIGBkb2NrZXIgcnVuIC0tbWVtb3J5Ly0tY3B1c2AKICAjICAgIGZhaWxzLiAoVGhlIG9mZmljaWFsIGRvY2tlcjpkaW5kIGltYWdlIGRvZXMgdGhlIHNhbWUuKQogIGlmIFtbIC1mIC9zeXMvZnMvY2dyb3VwL2Nncm91cC5jb250cm9sbGVycyBdXTsgdGhlbgogICAgbWtkaXIgLXAgL3N5cy9mcy9jZ3JvdXAvaW5pdAogICAgIyBSZXRyaWVkIGJlY2F1c2UgdGhlIGVtdWxhdG9yIHN0YXJ0cyBoZWxwZXIgcHJvY2Vzc2VzIGluIHRoZSB0b3AgZ3JvdXAKICAgICMgYXQgYW55IHRpbWUsIGFuZCBhIGdyb3VwIHRoYXQgaG9sZHMgYSBwcm9jZXNzIHJlZnVzZXMgdGhlIGNoYW5nZS4KICAgIGZvciBfIGluICQoc2VxIDEgMTApOyBkbwogICAgICBmb3IgcGlkIGluICQoPCAvc3lzL2ZzL2Nncm91cC9jZ3JvdXAucHJvY3MpOyBkbwogICAgICAgIGVjaG8gIiRwaWQiID4gL3N5cy9mcy9jZ3JvdXAvaW5pdC9jZ3JvdXAucHJvY3MgMj4gL2Rldi9udWxsIHx8IHRydWUKICAgICAgZG9uZQogICAgICBmb3IgY29udHJvbGxlciBpbiAkKDwgL3N5cy9mcy9jZ3JvdXAvY2dyb3VwLmNvbnRyb2xsZXJzKTsgZG8KICAgICAgICBlY2hvICIrJHtjb250cm9sbGVyfSIgPiAvc3lzL2ZzL2Nncm91cC9jZ3JvdXAuc3VidHJlZV9jb250cm9sIDI+IC9kZXYvbnVsbCB8fCB0cnVlCiAgICAgIGRvbmUKICAgICAgW1sgIiQoPCAvc3lzL2ZzL2Nncm91cC9jZ3JvdXAuc3VidHJlZV9jb250cm9sKSIgPT0gKm1lbW9yeSogXV0gJiYgYnJlYWsKICAgICAgc2xlZXAgMQogICAgZG9uZQogICAgbG9nICJjZ3JvdXAgY29udHJvbGxlcnMgZGVsZWdhdGVkOiAkKDwgL3N5cy9mcy9jZ3JvdXAvY2dyb3VwLnN1YnRyZWVfY29udHJvbCkiCiAgZmkKICAjIDIuIFN0YXJ0IHRoZSBkYWVtb24gZGlyZWN0bHkuCiAgbG9nICJubyBzeXN0ZW1kIGZvdW5kOiBzdGFydGluZyBkb2NrZXJkIGluIHRoZSBiYWNrZ3JvdW5kIgogIG5vaHVwIGRvY2tlcmQgPiAvdmFyL2xvZy9kb2NrZXJkLmxvZyAyPiYxICYKZmkKCmxvZyAid2FpdGluZyBmb3IgdGhlIGRvY2tlciBkYWVtb24iCmZvciBfIGluICQoc2VxIDEgNjApOyBkbwogIGlmIGRvY2tlciBpbmZvID4gL2Rldi9udWxsIDI+JjE7IHRoZW4KICAgIGxvZyAiZG9ja2VyIGlzIHJlYWR5OiAkKGRvY2tlciB2ZXJzaW9uIC0tZm9ybWF0ICd7ey5TZXJ2ZXIuVmVyc2lvbn19JykiCiAgICBleGl0IDAKICBmaQogIHNsZWVwIDEKZG9uZQoKbG9nICJFUlJPUjogZG9ja2VyIGRpZCBub3QgYmVjb21lIHJlYWR5IHdpdGhpbiA2MCBzZWNvbmRzIgpleGl0IDEK' | base64 -d > /usr/local/bin/app-bootstrap
+            echo 'IyEvdXNyL2Jpbi9lbnYgYmFzaAojCiMgZGVwbG95LnNoIC0gcmVsZWFzZSBvbmUgaW1hZ2UgdGFnIG9uIHRoaXMgaG9zdCwgd2l0aCBhdXRvbWF0aWMgcm9sbGJhY2suCiMKIyBVc2FnZTogYXBwLWRlcGxveSA8aW1hZ2UtdGFnPiAgICAgICAgICAoZm9yIGV4YW1wbGU6IGFwcC1kZXBsb3kgc2hhLTNmMmE5YzEpCiMgICAgICAgIGFwcC1kZXBsb3kgLS1yb2xsYmFjayAgICAgICAgICAgKHJlbGVhc2UgdGhlIHByZXZpb3VzbHkgcnVubmluZyB0YWcgYWdhaW4pCiMKIyBTdGVwczoKIyAgIDEuIGxvZyBpbiB0byBFQ1Igd2l0aCB0aGUgaW5zdGFuY2Ugcm9sZSBhbmQgcHVsbCB0aGUgbmV3IGltYWdlCiMgICAyLiBwcmUtZmxpZ2h0OiBzdGFydCB0aGUgbmV3IGltYWdlIG5leHQgdG8gdGhlIHJ1bm5pbmcgb25lIGFuZCB3YWl0IGZvcgojICAgICAgaXQgdG8gcmVwb3J0IGhlYWx0aHk7IGlmIGl0IG5ldmVyIGRvZXMsIHN0b3AgaGVyZSBhbmQgbGVhdmUgdGhlCiMgICAgICBjdXJyZW50IHZlcnNpb24gdW50b3VjaGVkCiMgICAzLiBzd2FwOiByZXBsYWNlIHRoZSBydW5uaW5nIGNvbnRhaW5lciB3aXRoIHRoZSBuZXcgaW1hZ2UKIyAgIDQuIHNtb2tlIHRlc3QgR0VUIC9oZWFsdGg7IG9uIGZhaWx1cmUsIHN0YXJ0IHRoZSBwcmV2aW91cyBpbWFnZSBhZ2FpbgojCiMgRXhpdCBjb2RlczoKIyAgIDAgIHRoZSBuZXcgdmVyc2lvbiBpcyBydW5uaW5nIGFuZCBoZWFsdGh5CiMgICAxICB0aGUgcmVsZWFzZSBmYWlsZWQgYW5kIHRoZSBwcmV2aW91cyB2ZXJzaW9uIGlzIHJ1bm5pbmcgYWdhaW4KIyAgIDIgIHRoZSByZWxlYXNlIGZhaWxlZCBhbmQgdGhlcmUgaXMgbm8gaGVhbHRoeSB2ZXJzaW9uIHJ1bm5pbmcKIwojIFJ1biBieSBFQzIgdXNlciBkYXRhIG9uIGZpcnN0IGJvb3QgYW5kIGJ5IHRoZSBDRCBwaXBlbGluZSB0aHJvdWdoIEFXUwojIFN5c3RlbXMgTWFuYWdlciBSdW4gQ29tbWFuZC4gSW5zdGFsbGVkIGFzIC91c3IvbG9jYWwvYmluL2FwcC1kZXBsb3kuCnNldCAtZXVvIHBpcGVmYWlsCgpyZWFkb25seSBDT05UQUlORVI9ImFwcCIKcmVhZG9ubHkgQ0FORElEQVRFPSJhcHAtY2FuZGlkYXRlIgpyZWFkb25seSBTVEFURV9ESVI9Ii92YXIvbGliL2Rldm9wcy10YXNrIgpyZWFkb25seSBIRUFMVEhfVElNRU9VVF9TRUNPTkRTPTYwCgpsb2coKSB7IHByaW50ZiAnW2RlcGxveV0gJXNcbicgIiQqIjsgfQoKaWYgW1sgJCMgLW5lIDEgfHwgLXogIiQxIiBdXTsgdGhlbgogIGVjaG8gInVzYWdlOiAkKGJhc2VuYW1lICIkMCIpIDxpbWFnZS10YWc+IHwgLS1yb2xsYmFjayIgPiYyCiAgZXhpdCAyCmZpCgppZiBbWyAiJDEiID09ICItLXJvbGxiYWNrIiBdXTsgdGhlbgogICMgQSByb2xsYmFjayBpcyBhbiBvcmRpbmFyeSByZWxlYXNlIG9mIHRoZSB0YWcgdGhhdCByYW4gYmVmb3JlIHRoZSBjdXJyZW50CiAgIyBvbmUsIHNvIGl0IGdvZXMgdGhyb3VnaCB0aGUgc2FtZSBwcmUtZmxpZ2h0IGFuZCBzbW9rZSB0ZXN0LgogIGlmIFtbICEgLXMgIiR7U1RBVEVfRElSfS9wcmV2aW91c19pbWFnZSIgXV07IHRoZW4KICAgIGxvZyAiREVQTE9ZX1JFU1VMVD1mYWlsZWQgKG5vIHByZXZpb3VzIHJlbGVhc2UgaXMgcmVjb3JkZWQgb24gdGhpcyBob3N0KSIKICAgIGV4aXQgMgogIGZpCiAgcHJldmlvdXNfcmVjb3JkZWQ9IiQoPCAiJHtTVEFURV9ESVJ9L3ByZXZpb3VzX2ltYWdlIikiCiAgcmVhZG9ubHkgVEFHPSIke3ByZXZpb3VzX3JlY29yZGVkIyMqOn0iCiAgbG9nICJyb2xsYmFjayByZXF1ZXN0ZWQ6IHJlbGVhc2luZyAke1RBR30gYWdhaW4iCmVsc2UKICByZWFkb25seSBUQUc9IiQxIgpmaQoKIyBTZXR0aW5ncyB3cml0dGVuIGJ5IFRlcnJhZm9ybSAoc2VlIHRlcnJhZm9ybS9hcHAvdGVtcGxhdGVzL3VzZXJfZGF0YS5zaC50ZnRwbCkuCiMgc2hlbGxjaGVjayBzb3VyY2U9L2Rldi9udWxsCnNvdXJjZSAvZXRjL2Rldm9wcy10YXNrL2FwcC5lbnYKCiMgLS0tIHdoZXJlIHRoZSBpbWFnZSBsaXZlcyBhbmQgd2hlcmUgbG9ncyBnbyAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KbG9nX2VuZHBvaW50PSgpCmlmIFtbIC1uICIke0FXU19FTkRQT0lOVF9VUkw6LX0iIF1dOyB0aGVuCiAgIyBFTVVMQVRPUiBPTkxZLiBGbG9jaSBzZXJ2ZXMgRUNSIG9uIGl0cyBvd24gQVBJIGFkZHJlc3MgdXNpbmcgYQogICMgcGF0aC1zdHlsZSByZXBvc2l0b3J5IG5hbWUsIGFuZCBDbG91ZFdhdGNoIExvZ3Mgb24gdGhhdCBzYW1lIGFkZHJlc3MuCiAgcmVnaXN0cnk9IiR7QVdTX0VORFBPSU5UX1VSTCMqOi8vfSIKICByZXBvc2l0b3J5PSIke3JlZ2lzdHJ5fS8ke0VDUl9SRUdJU1RSWV9JRH0vJHtBV1NfUkVHSU9OfS8ke0VDUl9SRVBPU0lUT1JZfSIKICBsb2dfZW5kcG9pbnQ9KC0tbG9nLW9wdCAiYXdzbG9ncy1lbmRwb2ludD0ke0FXU19FTkRQT0lOVF9VUkx9IikKZWxzZQogIHJlZ2lzdHJ5PSIke0VDUl9SRUdJU1RSWV9JRH0uZGtyLmVjci4ke0FXU19SRUdJT059LmFtYXpvbmF3cy5jb20iCiAgcmVwb3NpdG9yeT0iJHtyZWdpc3RyeX0vJHtFQ1JfUkVQT1NJVE9SWX0iCmZpCnJlYWRvbmx5IElNQUdFPSIke3JlcG9zaXRvcnl9OiR7VEFHfSIKCiMgVGhlIGluc3RhbmNlIGlkIG5hbWVzIHRoZSBDbG91ZFdhdGNoIGxvZyBzdHJlYW0uIElNRFN2MjogZmV0Y2ggYSBzZXNzaW9uCiMgdG9rZW4gZmlyc3QsIHRoZW4gdXNlIGl0IGZvciB0aGUgbWV0YWRhdGEgcmVxdWVzdC4KaW1kc190b2tlbj0iJChjdXJsIC1mc1MgLW0gNSAtWCBQVVQgJ2h0dHA6Ly8xNjkuMjU0LjE2OS4yNTQvbGF0ZXN0L2FwaS90b2tlbicgXAogIC1IICdYLWF3cy1lYzItbWV0YWRhdGEtdG9rZW4tdHRsLXNlY29uZHM6IDYwJyB8fCB0cnVlKSIKaW5zdGFuY2VfaWQ9IiQoY3VybCAtZnNTIC1tIDUgLUggIlgtYXdzLWVjMi1tZXRhZGF0YS10b2tlbjogJHtpbWRzX3Rva2VufSIgXAogICdodHRwOi8vMTY5LjI1NC4xNjkuMjU0L2xhdGVzdC9tZXRhLWRhdGEvaW5zdGFuY2UtaWQnIHx8IHRydWUpIgpyZWFkb25seSBJTlNUQU5DRV9JRD0iJHtpbnN0YW5jZV9pZDotJChob3N0bmFtZSl9IgoKIyAtLS0gaGVscGVycyAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCgojIHJ1bl9hcHAgPGNvbnRhaW5lci1uYW1lPiA8aW1hZ2U+IFtleHRyYSBkb2NrZXIgcnVuIGFyZ3VtZW50cy4uLl0KIyBTdGFydHMgdGhlIHNlcnZpY2Ugd2l0aCB0aGUgc2FtZSBoYXJkZW5pbmcgYXMgZG9ja2VyLWNvbXBvc2UueW1sLgpydW5fYXBwKCkgewogIGxvY2FsIG5hbWU9IiQxIiBpbWFnZT0iJDIiCiAgc2hpZnQgMgogIGRvY2tlciBydW4gLS1kZXRhY2ggLS1uYW1lICIkbmFtZSIgXAogICAgLS1yZWFkLW9ubHkgXAogICAgLS1jYXAtZHJvcCBBTEwgXAogICAgLS1zZWN1cml0eS1vcHQgbm8tbmV3LXByaXZpbGVnZXMgXAogICAgLS1tZW1vcnkgMjU2bSAtLWNwdXMgMC41IC0tcGlkcy1saW1pdCAxMDAgXAogICAgLS1lbnYgUE9SVD0iJHtBUFBfUE9SVH0iIFwKICAgIC0tZW52IEFQUF9FTlY9IiR7QVBQX0VOVn0iIFwKICAgIC0tZW52IExPR19MRVZFTD0iJHtMT0dfTEVWRUx9IiBcCiAgICAiJEAiICIkaW1hZ2UiID4gL2Rldi9udWxsCn0KCiMgcnVuX3NlcnZpY2UgPGltYWdlPjogdGhlIHJlYWwsIGxvbmctcnVubmluZyBjb250YWluZXIuIEl0IHB1Ymxpc2hlcyB0aGUKIyBwb3J0LCByZXN0YXJ0cyBvbiBmYWlsdXJlIGFuZCByZWJvb3QsIGFuZCBzaGlwcyBsb2dzIHRvIENsb3VkV2F0Y2ggdXNpbmcKIyB0aGUgaW5zdGFuY2Ugcm9sZSAobm8gYWNjZXNzIGtleXMgYW55d2hlcmUpLgpydW5fc2VydmljZSgpIHsKICBydW5fYXBwICIkQ09OVEFJTkVSIiAiJDEiIFwKICAgIC0tcmVzdGFydCB1bmxlc3Mtc3RvcHBlZCBcCiAgICAtLXB1Ymxpc2ggIiR7QVBQX1BPUlR9OiR7QVBQX1BPUlR9IiBcCiAgICAtLWxvZy1kcml2ZXIgYXdzbG9ncyBcCiAgICAtLWxvZy1vcHQgImF3c2xvZ3MtcmVnaW9uPSR7QVdTX1JFR0lPTn0iIFwKICAgIC0tbG9nLW9wdCAiYXdzbG9ncy1ncm91cD0ke0xPR19HUk9VUH0iIFwKICAgIC0tbG9nLW9wdCAiYXdzbG9ncy1zdHJlYW09JHtJTlNUQU5DRV9JRH0iIFwKICAgICIke2xvZ19lbmRwb2ludFtAXX0iCn0KCiMgd2FpdF9oZWFsdGh5IDxjb250YWluZXItbmFtZT46IHdhaXRzIHVudGlsIERvY2tlcidzIEhFQUxUSENIRUNLIChkZWZpbmVkIGluCiMgdGhlIGltYWdlKSByZXBvcnRzIGhlYWx0aHkuIEZhaWxzIGZhc3QgaWYgdGhlIGNvbnRhaW5lciBleGl0cy4Kd2FpdF9oZWFsdGh5KCkgewogIGxvY2FsIG5hbWU9IiQxIiBzdGF0dXMKICBmb3IgXyBpbiAkKHNlcSAxICIkSEVBTFRIX1RJTUVPVVRfU0VDT05EUyIpOyBkbwogICAgc3RhdHVzPSIkKGRvY2tlciBpbnNwZWN0IC0tZm9ybWF0ICd7ey5TdGF0ZS5TdGF0dXN9fS97ey5TdGF0ZS5IZWFsdGguU3RhdHVzfX0nICIkbmFtZSIgMj4gL2Rldi9udWxsIHx8IGVjaG8gJ21pc3Npbmcvbm9uZScpIgogICAgY2FzZSAiJHN0YXR1cyIgaW4KICAgICAgcnVubmluZy9oZWFsdGh5KSByZXR1cm4gMCA7OwogICAgICBleGl0ZWQvKiB8IGRlYWQvKiB8IG1pc3NpbmcvKikKICAgICAgICBsb2cgImNvbnRhaW5lciAke25hbWV9IGlzIG5vdCBydW5uaW5nICgke3N0YXR1c30pIgogICAgICAgIHJldHVybiAxCiAgICAgICAgOzsKICAgIGVzYWMKICAgIHNsZWVwIDEKICBkb25lCiAgbG9nICJjb250YWluZXIgJHtuYW1lfSBkaWQgbm90IGJlY29tZSBoZWFsdGh5IHdpdGhpbiAke0hFQUxUSF9USU1FT1VUX1NFQ09ORFN9cyIKICByZXR1cm4gMQp9CgojIHNtb2tlX3Rlc3Q6IHRoZSByZXF1ZXN0IGEgcmVhbCBjbGllbnQgd291bGQgbWFrZSwgdGhyb3VnaCB0aGUgcHVibGlzaGVkIHBvcnQuCnNtb2tlX3Rlc3QoKSB7CiAgY3VybCAtZnNTIC1tIDUgLS1yZXRyeSA1IC0tcmV0cnktZGVsYXkgMSAtLXJldHJ5LWFsbC1lcnJvcnMgXAogICAgImh0dHA6Ly8xMjcuMC4wLjE6JHtBUFBfUE9SVH0vaGVhbHRoIiA+IC9kZXYvbnVsbAp9CgpzdG9wX2NvbnRhaW5lcigpIHsKICAjIDE1cyBsZXRzIHRoZSBhcHAgZmluaXNoIGluLWZsaWdodCByZXF1ZXN0cyAoaXRzIG93biB0aW1lb3V0IGlzIDEwcykuCiAgZG9ja2VyIHN0b3AgLS10aW1lIDE1ICIkMSIgPiAvZGV2L251bGwgMj4mMSB8fCB0cnVlCiAgZG9ja2VyIHJtIC0tZm9yY2UgIiQxIiA+IC9kZXYvbnVsbCAyPiYxIHx8IHRydWUKfQoKIyAtLS0gMS4gcHVsbCAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCmluc3RhbGwgLWQgLW0gMDc1NSAiJFNUQVRFX0RJUiIKcHJldmlvdXNfaW1hZ2U9IiQoZG9ja2VyIGluc3BlY3QgLS1mb3JtYXQgJ3t7LkNvbmZpZy5JbWFnZX19JyAiJENPTlRBSU5FUiIgMj4gL2Rldi9udWxsIHx8IHRydWUpIgpsb2cgInJlcXVlc3RlZCBpbWFnZTogJHtJTUFHRX0iCmxvZyAiY3VycmVudGx5IHJ1bm5pbmc6ICR7cHJldmlvdXNfaW1hZ2U6LW5vbmV9IgoKIyBBIGZyZXNoIHRva2VuIG9uIGV2ZXJ5IGRlcGxveTogRUNSIHRva2VucyBleHBpcmUgYWZ0ZXIgMTIgaG91cnMuCmF3cyBlY3IgZ2V0LWxvZ2luLXBhc3N3b3JkIC0tcmVnaW9uICIkQVdTX1JFR0lPTiIgXAogIHwgZG9ja2VyIGxvZ2luIC0tdXNlcm5hbWUgQVdTIC0tcGFzc3dvcmQtc3RkaW4gIiRyZWdpc3RyeSIgPiAvZGV2L251bGwgMj4mMQppZiAhIGRvY2tlciBwdWxsIC0tcXVpZXQgIiRJTUFHRSIgPiAvZGV2L251bGw7IHRoZW4KICBsb2cgIkRFUExPWV9SRVNVTFQ9cmVqZWN0ZWQgKGNhbm5vdCBwdWxsICR7SU1BR0V9OyBzdGlsbCBydW5uaW5nICR7cHJldmlvdXNfaW1hZ2U6LW5vdGhpbmd9KSIKICBbWyAtbiAiJHByZXZpb3VzX2ltYWdlIiBdXSAmJiBleGl0IDEKICBleGl0IDIKZmkKbG9nICJpbWFnZSBwdWxsZWQiCgojIC0tLSAyLiBwcmUtZmxpZ2h0IC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQojIFRoZSBjYW5kaWRhdGUgcHVibGlzaGVzIG5vIHBvcnQgYW5kIHVzZXMgbG9jYWwgbG9nZ2luZywgc28gaXQgY2Fubm90CiMgcmVjZWl2ZSB0cmFmZmljIGFuZCBpdHMgb3V0cHV0IGNhbiBiZSBwcmludGVkIGlmIGl0IGZhaWxzLgpzdG9wX2NvbnRhaW5lciAiJENBTkRJREFURSIKcnVuX2FwcCAiJENBTkRJREFURSIgIiRJTUFHRSIKaWYgISB3YWl0X2hlYWx0aHkgIiRDQU5ESURBVEUiOyB0aGVuCiAgbG9nICJwcmUtZmxpZ2h0IEZBSUxFRDogdGhlIG5ldyBpbWFnZSBuZXZlciBiZWNhbWUgaGVhbHRoeTsgbGFzdCBsb2cgbGluZXM6IgogIGRvY2tlciBsb2dzIC0tdGFpbCAyMCAiJENBTkRJREFURSIgMj4mMSB8IHNlZCAncy9eL1tjYW5kaWRhdGVdIC8nIHx8IHRydWUKICBzdG9wX2NvbnRhaW5lciAiJENBTkRJREFURSIKICBsb2cgIkRFUExPWV9SRVNVTFQ9cmVqZWN0ZWQgKHN0aWxsIHJ1bm5pbmcgJHtwcmV2aW91c19pbWFnZTotbm90aGluZ30pIgogICMgTm90aGluZyB3YXMgY2hhbmdlZC4gVGhpcyBpcyBleGl0IDEgb25seSBpZiBhIHZlcnNpb24gaXMgc3RpbGwgc2VydmluZy4KICBbWyAtbiAiJHByZXZpb3VzX2ltYWdlIiBdXSAmJiBleGl0IDEKICBleGl0IDIKZmkKc3RvcF9jb250YWluZXIgIiRDQU5ESURBVEUiCmxvZyAicHJlLWZsaWdodCBwYXNzZWQiCgojIC0tLSAzLiBzd2FwIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCnN0b3BfY29udGFpbmVyICIkQ09OVEFJTkVSIgpydW5fc2VydmljZSAiJElNQUdFIgoKIyAtLS0gNC4gc21va2UgdGVzdCwgcm9sbCBiYWNrIG9uIGZhaWx1cmUgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KaWYgd2FpdF9oZWFsdGh5ICIkQ09OVEFJTkVSIiAmJiBzbW9rZV90ZXN0OyB0aGVuCiAgcHJpbnRmICclc1xuJyAiJElNQUdFIiA+ICIke1NUQVRFX0RJUn0vY3VycmVudF9pbWFnZSIKICBbWyAtbiAiJHByZXZpb3VzX2ltYWdlIiBdXSAmJiBwcmludGYgJyVzXG4nICIkcHJldmlvdXNfaW1hZ2UiID4gIiR7U1RBVEVfRElSfS9wcmV2aW91c19pbWFnZSIKICBwcmludGYgJyVzIGRlcGxveWVkICVzIChwcmV2aW91czogJXMpXG4nICIkKGRhdGUgLXUgKyVGVCVUWikiICIkSU1BR0UiICIke3ByZXZpb3VzX2ltYWdlOi1ub25lfSIgPj4gIiR7U1RBVEVfRElSfS9oaXN0b3J5LmxvZyIKICAjIFJlbW92ZSBkYW5nbGluZyAodW50YWdnZWQpIGltYWdlIGxheWVycyBvbGRlciB0aGFuIGEgd2Vlay4gVGFnZ2VkCiAgIyBpbWFnZXMsIGluY2x1ZGluZyB0aGUgcHJldmlvdXMgcmVsZWFzZSwgYXJlIGtlcHQgc28gcm9sbGJhY2sgbmVlZHMgbm8gcHVsbC4KICBkb2NrZXIgaW1hZ2UgcHJ1bmUgLS1mb3JjZSAtLWZpbHRlciAndW50aWw9MTY4aCcgPiAvZGV2L251bGwgMj4mMSB8fCB0cnVlCiAgbG9nICJERVBMT1lfUkVTVUxUPXN1Y2Nlc3MgKHJ1bm5pbmcgJHtJTUFHRX0pIgogIGV4aXQgMApmaQoKbG9nICJzbW9rZSB0ZXN0IEZBSUxFRCBmb3IgJHtJTUFHRX07IGxhc3QgbG9nIGxpbmVzOiIKZG9ja2VyIGxvZ3MgLS10YWlsIDIwICIkQ09OVEFJTkVSIiAyPiYxIHwgc2VkICdzL14vW2FwcF0gLycgfHwgdHJ1ZQpzdG9wX2NvbnRhaW5lciAiJENPTlRBSU5FUiIKCmlmIFtbIC16ICIkcHJldmlvdXNfaW1hZ2UiIF1dOyB0aGVuCiAgbG9nICJERVBMT1lfUkVTVUxUPWZhaWxlZCAobm8gcHJldmlvdXMgdmVyc2lvbiB0byByb2xsIGJhY2sgdG8pIgogIGV4aXQgMgpmaQoKbG9nICJyb2xsaW5nIGJhY2sgdG8gJHtwcmV2aW91c19pbWFnZX0iCnJ1bl9zZXJ2aWNlICIkcHJldmlvdXNfaW1hZ2UiCmlmIHdhaXRfaGVhbHRoeSAiJENPTlRBSU5FUiIgJiYgc21va2VfdGVzdDsgdGhlbgogIHByaW50ZiAnJXMgcm9sbGVkIGJhY2sgdG8gJXMgKGZhaWxlZDogJXMpXG4nICIkKGRhdGUgLXUgKyVGVCVUWikiICIkcHJldmlvdXNfaW1hZ2UiICIkSU1BR0UiID4+ICIke1NUQVRFX0RJUn0vaGlzdG9yeS5sb2ciCiAgbG9nICJERVBMT1lfUkVTVUxUPXJvbGxlZF9iYWNrIChydW5uaW5nICR7cHJldmlvdXNfaW1hZ2V9KSIKICBleGl0IDEKZmkKCmxvZyAiREVQTE9ZX1JFU1VMVD1mYWlsZWQgKHJvbGxiYWNrIHRvICR7cHJldmlvdXNfaW1hZ2V9IGlzIG5vdCBoZWFsdGh5IGVpdGhlcikiCmV4aXQgMgo=' | base64 -d > /usr/local/bin/app-deploy
+            chmod 0755 /usr/local/bin/app-bootstrap /usr/local/bin/app-deploy
+            
+            /usr/local/bin/app-bootstrap
+            /usr/local/bin/app-deploy '1.0.0'
+        EOT
+      + user_data_base64                     = (known after apply)
+      + user_data_replace_on_change          = true
+      + vpc_security_group_ids               = (known after apply)
+
+      + capacity_reservation_specification (known after apply)
+
+      + cpu_options (known after apply)
+
+      + ebs_block_device (known after apply)
+
+      + enclave_options (known after apply)
+
+      + ephemeral_block_device (known after apply)
+
+      + instance_market_options (known after apply)
+
+      + maintenance_options (known after apply)
+
+      + metadata_options {
+          + http_endpoint               = "enabled"
+          + http_protocol_ipv6          = "disabled"
+          + http_put_response_hop_limit = 1
+          + http_tokens                 = "required"
+          + instance_metadata_tags      = (known after apply)
+        }
+
+      + network_interface (known after apply)
+
+      + primary_network_interface (known after apply)
+
+      + private_dns_name_options (known after apply)
+
+      + root_block_device {
+          + delete_on_termination = true
+          + device_name           = (known after apply)
+          + encrypted             = true
+          + iops                  = (known after apply)
+          + kms_key_id            = (known after apply)
+          + tags_all              = (known after apply)
+          + throughput            = (known after apply)
+          + volume_id             = (known after apply)
+          + volume_size           = 30
+          + volume_type           = "gp3"
+        }
+
+      + secondary_network_interface (known after apply)
+    }
+
+  # aws_security_group.app will be created
+  + resource "aws_security_group" "app" {
+      + arn                    = (known after apply)
+      + description            = "Application instance: inbound on the app port only"
+      + egress                 = (known after apply)
+      + id                     = (known after apply)
+      + ingress                = (known after apply)
+      + name                   = "devops-task-production-app"
+      + name_prefix            = (known after apply)
+      + owner_id               = (known after apply)
+      + region                 = "us-east-1"
+      + revoke_rules_on_delete = false
+      + tags                   = {
+          + "Name" = "devops-task-production-app"
+        }
+      + tags_all               = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Name"        = "devops-task-production-app"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+      + vpc_id                 = "vpc-fb39587624bc3ffaa"
+    }
+
+  # aws_vpc_security_group_egress_rule.https will be created
+  + resource "aws_vpc_security_group_egress_rule" "https" {
+      + arn                    = (known after apply)
+      + cidr_ipv4              = "0.0.0.0/0"
+      + description            = "HTTPS to AWS APIs and package repositories"
+      + from_port              = 443
+      + id                     = (known after apply)
+      + ip_protocol            = "tcp"
+      + region                 = "us-east-1"
+      + security_group_id      = (known after apply)
+      + security_group_rule_id = (known after apply)
+      + tags_all               = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+      + to_port                = 443
+    }
+
+  # aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"] will be created
+  + resource "aws_vpc_security_group_ingress_rule" "app" {
+      + arn                    = (known after apply)
+      + cidr_ipv4              = "0.0.0.0/0"
+      + description            = "Application HTTP from 0.0.0.0/0"
+      + from_port              = 8080
+      + id                     = (known after apply)
+      + ip_protocol            = "tcp"
+      + region                 = "us-east-1"
+      + security_group_id      = (known after apply)
+      + security_group_rule_id = (known after apply)
+      + tags_all               = {
+          + "Environment" = "production"
+          + "ManagedBy"   = "terraform"
+          + "Project"     = "devops-task"
+          + "Stack"       = "app"
+        }
+      + to_port                = 8080
+    }
+
+Plan: 9 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + app_url              = (known after apply)
+  + image_repository_url = "localhost:4566/000000000000/us-east-1/devops-task/go"
+  + instance_id          = (known after apply)
+  + instance_public_ip   = (known after apply)
+  + instance_role_arn    = (known after apply)
+  + log_group_name       = "/devops-task/production/app"
+  + security_group_id    = (known after apply)
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+

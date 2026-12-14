@@ -1,0 +1,14 @@
+$ aws s3 ls s3://devops-task-tfstate --recursive
+2026-12-14 10:27:14      46619 app/production/terraform.tfstate
+2026-12-14 10:16:21      48228 app/staging/terraform.tfstate
+2026-12-14 10:15:55      21861 shared/terraform.tfstate
+
+$ aws logs describe-log-groups --query logGroups[].[logGroupName,retentionInDays] --output table
+-----------------------------------------
+|           DescribeLogGroups           |
++-------------------------------+-------+
+|  /aws/ecr/registry            |  None |
+|  /devops-task/production/app  |  30   |
+|  /devops-task/staging/app     |  7    |
++-------------------------------+-------+
+

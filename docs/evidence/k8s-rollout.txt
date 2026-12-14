@@ -1,0 +1,62 @@
+$ ./scripts/k8s-rollout-demo.sh 1.0.1
+==> building and importing devops-task-go:1.0.1
+==> rolling update to 1.0.1
+
+$ kubectl -n devops-task set image deployment/devops-task app=devops-task-go:1.0.1
+deployment.apps/devops-task image updated
+
+$ kubectl -n devops-task annotate deployment/devops-task --overwrite kubernetes.io/change-cause=update to 1.0.1
+deployment.apps/devops-task annotated
+
+$ kubectl -n devops-task rollout status deployment/devops-task --timeout=180s
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task" successfully rolled out
+
+$ curl -s -H Host: devops-task.localhost http://127.0.0.1:8088/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+
+==> rollback
+
+$ kubectl -n devops-task rollout undo deployment/devops-task
+Warning: resource deployments/devops-task was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/devops-task rolled back
+
+$ kubectl -n devops-task annotate deployment/devops-task --overwrite kubernetes.io/change-cause=rollback from 1.0.1
+deployment.apps/devops-task annotated
+
+$ kubectl -n devops-task rollout status deployment/devops-task --timeout=180s
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "devops-task" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task" successfully rolled out
+
+$ curl -s -H Host: devops-task.localhost http://127.0.0.1:8088/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
+
+$ kubectl -n devops-task rollout history deployment/devops-task
+deployment.apps/devops-task 
+REVISION  CHANGE-CAUSE
+6         update to 1.0.1
+7         rollback from 1.0.1
+
+
+==> requests sent during the update and the rollback: 655
+==> failed requests (anything but HTTP 200):          0
+==> responses per version:
+      1.0.0    367
+      1.0.1    288
+PASS: zero failed requests
+

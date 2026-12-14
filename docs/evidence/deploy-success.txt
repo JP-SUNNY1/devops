@@ -1,0 +1,20 @@
+$ make deploy ENV=production TAG=1.0.1
+source terraform/floci.env && AWS_CLI='docker run --rm --network host -e AWS_ENDPOINT_URL=http://localhost:4566 -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_DEFAULT_REGION=us-east-1 -e AWS_PAGER= public.ecr.aws/aws-cli/aws-cli:2.43.7' ./scripts/deploy-via-ssm.sh production 1.0.1
+[ssm-deploy] target instance: i-32da3f2d221659882 (production)
+[ssm-deploy] command id: 7514bdd2-8171-4bab-9c76-d14f2ce40f4b
+----- output from i-32da3f2d221659882 -----
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.1
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.0
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] DEPLOY_RESULT=success (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.1)
+
+--------------------------------------
+[ssm-deploy] status=Success exit_code=0
+[ssm-deploy] release of 1.0.1 succeeded
+
+$ ./scripts/smoke-test.sh http://localhost:30001 1.0.1
+health: ok (attempt 1)
+root:   {"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+smoke test passed
+

@@ -1,0 +1,19 @@
+$ make rollback ENV=production
+source terraform/floci.env && AWS_CLI='docker run --rm --network host -e AWS_ENDPOINT_URL=http://localhost:4566 -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_DEFAULT_REGION=us-east-1 -e AWS_PAGER= public.ecr.aws/aws-cli/aws-cli:2.43.7' ./scripts/deploy-via-ssm.sh production --rollback
+[ssm-deploy] target instance: i-32da3f2d221659882 (production)
+[ssm-deploy] command id: 4b42da7d-13f3-4ee4-94ff-368efcc3b491
+----- output from i-32da3f2d221659882 -----
+[deploy] rollback requested: releasing 1.0.0 again
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.0
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.1
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] DEPLOY_RESULT=success (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.0.0)
+
+--------------------------------------
+[ssm-deploy] status=Success exit_code=0
+[ssm-deploy] rollback succeeded
+
+$ curl -s http://localhost:30001/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
