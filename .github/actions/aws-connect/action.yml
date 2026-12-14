@@ -1,0 +1,77 @@
+name: Connect to AWS
+description: >
+  Gives the job short-lived AWS credentials from its GitHub OIDC token. No
+  access key is stored anywhere. With a real AWS account this is the standard
+  configure-aws-credentials action; when an emulator endpoint is configured
+  it first opens an SSH tunnel to the emulator and performs the same token
+  exchange against it.
+
+inputs:
+  role-arn:
+    description: IAM role to assume
+    required: true
+  region:
+    description: AWS region
+    required: true
+  endpoint-url:
+    description: API address of the AWS emulator. Leave empty for real AWS.
+    required: false
+    default: ""
+  tunnel-host:
+    description: (emulator) server the emulator runs on
+    required: false
+    default: ""
+  tunnel-user:
+    description: (emulator) restricted SSH account used for port forwarding
+    required: false
+    default: ""
+  tunnel-ssh-private-key:
+    description: (emulator) private key of that account
+    required: false
+    default: ""
+  tunnel-known-hosts:
+    description: (emulator) the server's SSH host key line(s)
+    required: false
+    default: ""
+  tunnel-forwards:
+    description: (emulator) port forwards, "<local>:127.0.0.1:<remote>" separated by spaces
+    required: false
+    default: "4566:127.0.0.1:4566"
+
+runs:
+  using: composite
+  steps:
+    # --- real AWS ---------------------------------------------------------------
+    - name: Assume the deploy role (GitHub OIDC)
+      if: inputs.endpoint-url == ''
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ inputs.role-arn }}
+        aws-region: ${{ inputs.region }}
+        role-session-name: github-${{ github.run_id }}-${{ github.run_attempt }}
+        role-duration-seconds: 900
+
+    # --- AWS emulator -----------------------------------------------------------
+    - name: Open the SSH tunnel to the emulator
+      if: inputs.endpoint-url != ''
+      shell: bash
+      env:
+        TUNNEL_HOST: ${{ inputs.tunnel-host }}
+        TUNNEL_USER: ${{ inputs.tunnel-user }}
+        TUNNEL_SSH_PRIVATE_KEY: ${{ inputs.tunnel-ssh-private-key }}
+        TUNNEL_KNOWN_HOSTS: ${{ inputs.tunnel-known-hosts }}
+        TUNNEL_FORWARDS: ${{ inputs.tunnel-forwards }}
+      run: ./scripts/ci/open-tunnel.sh
+
+    - name: Assume the deploy role (GitHub OIDC, emulator)
+      if: inputs.endpoint-url != ''
+      shell: bash
+      env:
+        AWS_ENDPOINT_URL: ${{ inputs.endpoint-url }}
+        AWS_REGION: ${{ inputs.region }}
+        AWS_ROLE_ARN: ${{ inputs.role-arn }}
+      run: ./scripts/ci/assume-role-emulator.sh
+
+    - name: Show who the job is running as
+      shell: bash
+      run: aws sts get-caller-identity --query Arn --output text

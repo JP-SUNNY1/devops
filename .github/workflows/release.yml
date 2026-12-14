@@ -1,0 +1,167 @@
+# Release: build the image once, publish it, deploy it to staging and then
+# to production. Runs on every push to main, which in practice means every
+# merged pull request.
+#
+#   checks ─► build ─► deploy staging ─► deploy production
+#
+# The image is built one time and the very same image is promoted from
+# staging to production; nothing is rebuilt between environments.
+#
+# Publishing and deploying need a registry and a server. They are switched
+# on by the repository variable DEPLOY_ENABLED=true; without it (for example
+# in a fork) the workflow still runs the checks and the multi-arch build and
+# then stops. Required settings are listed in the README ("CI/CD").
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Documentation-only changes do not produce a new image.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, in order. A running deployment is never cancelled
+# half-way; a newer push waits for it to finish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build and publish the image
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Lets the job ask GitHub for an OIDC token, which is exchanged for
+      # short-lived AWS credentials. No AWS key is stored in this repository.
+      id-token: write
+    env:
+      PUSH_ENABLED: ${{ vars.DEPLOY_ENABLED == 'true' }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+    outputs:
+      deploy_tag: ${{ steps.tags.outputs.deploy_tag }}
+      app_version: ${{ steps.tags.outputs.app_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Connect to AWS
+        if: env.PUSH_ENABLED == 'true'
+        uses: ./.github/actions/aws-connect
+        with:
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+          endpoint-url: ${{ vars.AWS_ENDPOINT_URL }}
+          tunnel-host: ${{ vars.TUNNEL_HOST }}
+          tunnel-user: ${{ vars.TUNNEL_USER }}
+          tunnel-known-hosts: ${{ vars.TUNNEL_KNOWN_HOSTS }}
+          tunnel-ssh-private-key: ${{ secrets.TUNNEL_SSH_PRIVATE_KEY }}
+
+      - name: Decide the image tags
+        id: tags
+        run: ./scripts/ci/image-tags.sh
+
+      - name: Log in to the registry
+        if: env.PUSH_ENABLED == 'true' && steps.tags.outputs.already_published != 'true'
+        env:
+          REPOSITORY: ${{ steps.tags.outputs.repository }}
+        run: |
+          # The password is a 12-hour token from ECR, piped straight into
+          # docker login so it never appears in a command line or the log.
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
+
+      # network=host lets the builder reach a registry on the runner's
+      # localhost (the emulator tunnel). The config file is only passed for
+      # the emulator, whose registry speaks plain HTTP.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
+          buildkitd-config: ${{ vars.AWS_ENDPOINT_URL != '' && '.github/buildkitd-emulator.toml' || '' }}
+
+      # linux/amd64 and linux/arm64 from one build. The Dockerfile compiles
+      # on the runner's own architecture and cross-compiles Go for the
+      # target, so no CPU emulation (QEMU) is needed and arm64 costs seconds.
+      - name: Build (and push) the multi-arch image
+        if: steps.tags.outputs.already_published != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: apps/go
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUSH_ENABLED == 'true' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.tags.outputs.app_version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+          # Layer cache kept in the GitHub Actions cache between runs.
+          cache-from: type=gha,scope=go
+          cache-to: type=gha,scope=go,mode=max
+          # Attached to the image in the registry: a software bill of
+          # materials, and a signed-by-builder record of how it was built.
+          sbom: ${{ env.PUSH_ENABLED == 'true' }}
+          provenance: ${{ env.PUSH_ENABLED == 'true' && 'mode=max' || 'false' }}
+
+      - name: Summary
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+          APP_VERSION: ${{ steps.tags.outputs.app_version }}
+          ALREADY: ${{ steps.tags.outputs.already_published }}
+        run: |
+          {
+            echo "### Image"
+            echo
+            echo "- version reported by the app: \`${APP_VERSION}\`"
+            echo "- platforms: linux/amd64, linux/arm64"
+            if [[ "$PUSH_ENABLED" != "true" ]]; then
+              echo "- **not pushed**: DEPLOY_ENABLED is not set, the build only proves the image builds"
+            elif [[ "$ALREADY" == "true" ]]; then
+              echo "- this commit was already published; nothing was pushed again"
+            fi
+            echo "- tags:"
+            while IFS= read -r tag; do echo "  - \`${tag}\`"; done <<< "$TAGS"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-staging:
+    name: Staging
+    needs: build
+    if: vars.DEPLOY_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      image-tag: ${{ needs.build.outputs.deploy_tag }}
+      expected-version: ${{ needs.build.outputs.app_version }}
+    secrets:
+      TUNNEL_SSH_PRIVATE_KEY: ${{ secrets.TUNNEL_SSH_PRIVATE_KEY }}
+
+  # Runs only after staging deployed and passed its smoke test. Add required
+  # reviewers to the "production" environment in the repository settings to
+  # turn this into a manual approval step.
+  deploy-production:
+    name: Production
+    needs: [build, deploy-staging]
+    if: vars.DEPLOY_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      image-tag: ${{ needs.build.outputs.deploy_tag }}
+      expected-version: ${{ needs.build.outputs.app_version }}
+    secrets:
+      TUNNEL_SSH_PRIVATE_KEY: ${{ secrets.TUNNEL_SSH_PRIVATE_KEY }}

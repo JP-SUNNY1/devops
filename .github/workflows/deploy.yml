@@ -1,0 +1,123 @@
+# Deploy one image tag to one environment's EC2 instance, verify it, and
+# roll back if the verification fails.
+#
+# Called by release.yml for staging and production. It can also be started
+# by hand ("Run workflow") to release any existing tag again, which is the
+# manual rollback path: pick the environment and the tag to go back to.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: staging or production
+        required: true
+        type: string
+      image-tag:
+        description: Image tag to release, for example sha-3f2a9c1
+        required: true
+        type: string
+      expected-version:
+        description: Version the app must report after the release (optional)
+        required: false
+        type: string
+        default: ""
+    secrets:
+      TUNNEL_SSH_PRIVATE_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy to
+        required: true
+        type: choice
+        options: [staging, production]
+      image-tag:
+        description: Image tag to release, for example sha-3f2a9c1 or 1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The GitHub environment scopes the OIDC token (the AWS role only trusts
+    # jobs in a deploy environment), holds APP_URL, and is where required
+    # reviewers can be configured.
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.APP_URL }}
+    # Two deployments to the same environment never overlap.
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      IMAGE_TAG: ${{ inputs.image-tag }}
+      EXPECTED_VERSION: ${{ inputs.expected-version }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Connect to AWS
+        uses: ./.github/actions/aws-connect
+        with:
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+          endpoint-url: ${{ vars.AWS_ENDPOINT_URL }}
+          tunnel-host: ${{ vars.TUNNEL_HOST }}
+          tunnel-user: ${{ vars.TUNNEL_USER }}
+          tunnel-known-hosts: ${{ vars.TUNNEL_KNOWN_HOSTS }}
+          tunnel-ssh-private-key: ${{ secrets.TUNNEL_SSH_PRIVATE_KEY }}
+          tunnel-forwards: ${{ vars.TUNNEL_FORWARDS || '4566:127.0.0.1:4566' }}
+
+      # AWS Systems Manager Run Command starts /usr/local/bin/app-deploy on
+      # the instance: pull, pre-flight health check of the new image, swap,
+      # health check, and automatic rollback to the previous image on
+      # failure. No SSH to the instance and no inbound port for deployments.
+      - name: Release on the instance (SSM Run Command)
+        id: release
+        run: ./scripts/deploy-via-ssm.sh "$ENVIRONMENT" "$IMAGE_TAG"
+
+      # A second opinion from outside the instance: is the app reachable
+      # through its public address, and is the new build the one answering?
+      - name: Smoke test from outside
+        id: smoke
+        run: ./scripts/smoke-test.sh "$APP_URL" "$EXPECTED_VERSION"
+
+      - name: Roll back (smoke test failed)
+        id: rollback
+        if: failure() && steps.smoke.conclusion == 'failure'
+        run: |
+          echo "::error::smoke test failed after releasing ${IMAGE_TAG}; rolling back"
+          ./scripts/deploy-via-ssm.sh "$ENVIRONMENT" --rollback
+
+      - name: Summary
+        if: always()
+        env:
+          RELEASE: ${{ steps.release.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+        run: |
+          {
+            echo "### Deployment to ${ENVIRONMENT}"
+            echo
+            echo "| step | result |"
+            echo "|------|--------|"
+            echo "| release \`${IMAGE_TAG}\` on the instance | ${RELEASE} |"
+            echo "| smoke test of ${APP_URL} | ${SMOKE} |"
+            echo "| pipeline rollback | ${ROLLBACK} |"
+            if [[ "$RELEASE" == "failure" ]]; then
+              echo
+              echo "The release was rejected or rolled back **on the instance**; see the step log for the reason. The previous version keeps serving."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

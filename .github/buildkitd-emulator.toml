@@ -1,0 +1,6 @@
+# EMULATOR ONLY. BuildKit configuration used by the release workflow when the
+# registry is the Floci emulator reached through the SSH tunnel: that
+# registry speaks plain HTTP on localhost. Real ECR is HTTPS and needs none
+# of this.
+[registry."localhost:4566"]
+  http = true
