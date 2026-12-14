@@ -38,8 +38,14 @@ variable "github_repository" {
   }
 }
 
-variable "github_deploy_environment" {
-  description = "GitHub Actions environment the deploy job runs in. Only that environment's jobs can assume the deploy role."
+variable "github_deploy_environments" {
+  description = "GitHub Actions environments whose jobs may assume the deploy role."
+  type        = list(string)
+  default     = ["staging", "production"]
+}
+
+variable "github_release_branch" {
+  description = "Branch whose jobs may assume the deploy role to push images."
   type        = string
-  default     = "production"
+  default     = "main"
 }

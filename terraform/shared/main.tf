@@ -101,12 +101,17 @@ data "aws_iam_policy_document" "github_assume_role" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Only this repository, and only jobs running in the protected deploy
-    # environment, can assume the role. A fork or a pull request cannot.
+    # GitHub puts the job's origin in the token's "sub" claim. Only two
+    # origins in this one repository are accepted: jobs on the release branch
+    # (the image build) and jobs in a deploy environment. A fork, a pull
+    # request or any other branch gets a different "sub" and is refused.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:environment:${var.github_deploy_environment}"]
+      values = concat(
+        ["repo:${var.github_repository}:ref:refs/heads/${var.github_release_branch}"],
+        [for e in var.github_deploy_environments : "repo:${var.github_repository}:environment:${e}"],
+      )
     }
   }
 }
