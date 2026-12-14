@@ -4,6 +4,10 @@
 #
 # The observability stack lives in docker-compose.monitoring.yml and is
 # layered on top of this file (see the README or `make up`).
+#
+# The Express implementation is optional and only starts with its profile:
+#
+#   docker compose --profile node up -d --build     # http://localhost:8081
 name: devops-task
 
 services:
@@ -50,6 +54,52 @@ services:
     security_opt:
       - no-new-privileges:true
     # Cap local log files; without this json-file logs grow without bound.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Alternative implementation of the same service in Node.js (Express).
+  # Not part of the default stack; enabled with `--profile node`.
+  app-node:
+    profiles: ["node"]
+    build:
+      context: apps/node
+      args:
+        VERSION: ${APP_VERSION:-dev}
+        COMMIT: ${GIT_COMMIT:-local}
+    image: devops-task-node:${APP_VERSION:-dev}
+    environment:
+      PORT: "8080"
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DEBUG_TOKEN: ${DEBUG_TOKEN:-}
+    ports:
+      - "8081:8080"
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "src/healthcheck.js"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    stop_grace_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          # Node needs more headroom than Go: the runtime alone uses ~50 MB.
+          memory: 192M
+          pids: 100
+        reservations:
+          cpus: "0.10"
+          memory: 64M
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
