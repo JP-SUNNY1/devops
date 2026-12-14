@@ -49,6 +49,8 @@ jobs:
     env:
       PUSH_ENABLED: ${{ vars.DEPLOY_ENABLED == 'true' }}
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      # The emulator's registry speaks plain HTTP on localhost.
+      COSIGN_ALLOW_HTTP: ${{ vars.AWS_ENDPOINT_URL != '' }}
     outputs:
       deploy_tag: ${{ steps.tags.outputs.deploy_tag }}
       app_version: ${{ steps.tags.outputs.app_version }}
@@ -74,7 +76,7 @@ jobs:
         run: ./scripts/ci/image-tags.sh
 
       - name: Log in to the registry
-        if: env.PUSH_ENABLED == 'true' && steps.tags.outputs.already_published != 'true'
+        if: env.PUSH_ENABLED == 'true'
         env:
           REPOSITORY: ${{ steps.tags.outputs.repository }}
         run: |
@@ -113,6 +115,22 @@ jobs:
           sbom: ${{ env.PUSH_ENABLED == 'true' }}
           provenance: ${{ env.PUSH_ENABLED == 'true' && 'mode=max' || 'false' }}
 
+      - name: Install Cosign
+        if: env.PUSH_ENABLED == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # Keyless signature tied to this workflow's OIDC identity (the job
+      # already has id-token: write). Runs on a re-run too: it skips an
+      # image that is already signed, and signs one whose earlier run got
+      # as far as the push but not the signature.
+      - name: Sign the image
+        if: env.PUSH_ENABLED == 'true'
+        env:
+          DEPLOY_TAG: ${{ steps.tags.outputs.deploy_tag }}
+        run: ./scripts/ci/sign-image.sh "$DEPLOY_TAG"
+
       - name: Summary
         env:
           TAGS: ${{ steps.tags.outputs.tags }}
@@ -128,6 +146,9 @@ jobs:
               echo "- **not pushed**: DEPLOY_ENABLED is not set, the build only proves the image builds"
             elif [[ "$ALREADY" == "true" ]]; then
               echo "- this commit was already published; nothing was pushed again"
+            fi
+            if [[ "$PUSH_ENABLED" == "true" ]]; then
+              echo "- signed with Cosign (keyless) and verified"
             fi
             echo "- tags:"
             while IFS= read -r tag; do echo "  - \`${tag}\`"; done <<< "$TAGS"

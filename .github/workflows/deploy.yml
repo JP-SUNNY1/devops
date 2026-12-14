@@ -71,6 +71,9 @@ jobs:
       IMAGE_TAG: ${{ inputs.image-tag }}
       EXPECTED_VERSION: ${{ inputs.expected-version }}
       APP_URL: ${{ vars.APP_URL }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      # The emulator's registry speaks plain HTTP on localhost.
+      COSIGN_ALLOW_HTTP: ${{ vars.AWS_ENDPOINT_URL != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +90,23 @@ jobs:
           tunnel-known-hosts: ${{ secrets.TUNNEL_KNOWN_HOSTS }}
           tunnel-ssh-private-key: ${{ secrets.TUNNEL_SSH_PRIVATE_KEY }}
           tunnel-forwards: ${{ vars.TUNNEL_FORWARDS || '4566:127.0.0.1:4566' }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # The gate: nothing is released unless this repository's release
+      # workflow signed it on main. It runs before anything changes on the
+      # instance, so a refused image costs nothing.
+      - name: Verify the image signature
+        id: verify
+        run: |
+          repository="$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" \
+            --query 'repositories[0].repositoryUri' --output text)"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${repository%%/*}"
+          ./scripts/ci/verify-image.sh "${repository}:${IMAGE_TAG}" > /dev/null
+          echo "signature verified: ${IMAGE_TAG} was signed by the release workflow on main"
 
       # AWS Systems Manager Run Command starts /usr/local/bin/app-deploy on
       # the instance: pull, pre-flight health check of the new image, swap,
@@ -112,6 +132,7 @@ jobs:
       - name: Summary
         if: always()
         env:
+          VERIFY: ${{ steps.verify.outcome }}
           RELEASE: ${{ steps.release.outcome }}
           SMOKE: ${{ steps.smoke.outcome }}
           ROLLBACK: ${{ steps.rollback.outcome }}
@@ -121,9 +142,14 @@ jobs:
             echo
             echo "| step | result |"
             echo "|------|--------|"
+            echo "| signature of \`${IMAGE_TAG}\` | ${VERIFY} |"
             echo "| release \`${IMAGE_TAG}\` on the instance | ${RELEASE} |"
             echo "| smoke test of ${APP_URL} | ${SMOKE} |"
             echo "| pipeline rollback | ${ROLLBACK} |"
+            if [[ "$VERIFY" == "failure" ]]; then
+              echo
+              echo "The image is **not signed** by this repository's release workflow, so nothing was released. The previous version keeps serving."
+            fi
             if [[ "$RELEASE" == "failure" ]]; then
               echo
               echo "The release was rejected or rolled back **on the instance**; see the step log for the reason. The previous version keeps serving."
