@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devops-task
+spec:
+  # Traefik is the ingress controller that ships with k3s/k3d.
+  ingressClassName: traefik
+  rules:
+    - host: devops-task.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devops-task
+                port:
+                  name: http

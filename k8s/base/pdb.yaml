@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: devops-task
+spec:
+  # During voluntary disruptions (node drain, cluster upgrade) at least one
+  # pod must stay up, so maintenance cannot cause an outage.
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: devops-task
