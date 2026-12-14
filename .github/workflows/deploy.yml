@@ -23,6 +23,10 @@ on:
         type: string
         default: ""
     secrets:
+      TUNNEL_HOST:
+        required: false
+      TUNNEL_KNOWN_HOSTS:
+        required: false
       TUNNEL_SSH_PRIVATE_KEY:
         required: false
   workflow_dispatch:
@@ -50,7 +54,6 @@ jobs:
     # reviewers can be configured.
     environment:
       name: ${{ inputs.environment }}
-      url: ${{ vars.APP_URL }}
     # Two deployments to the same environment never overlap.
     concurrency:
       group: deploy-${{ inputs.environment }}
@@ -74,9 +77,9 @@ jobs:
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           region: ${{ vars.AWS_REGION }}
           endpoint-url: ${{ vars.AWS_ENDPOINT_URL }}
-          tunnel-host: ${{ vars.TUNNEL_HOST }}
+          tunnel-host: ${{ secrets.TUNNEL_HOST }}
           tunnel-user: ${{ vars.TUNNEL_USER }}
-          tunnel-known-hosts: ${{ vars.TUNNEL_KNOWN_HOSTS }}
+          tunnel-known-hosts: ${{ secrets.TUNNEL_KNOWN_HOSTS }}
           tunnel-ssh-private-key: ${{ secrets.TUNNEL_SSH_PRIVATE_KEY }}
           tunnel-forwards: ${{ vars.TUNNEL_FORWARDS || '4566:127.0.0.1:4566' }}
 

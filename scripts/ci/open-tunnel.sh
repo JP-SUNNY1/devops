@@ -11,12 +11,14 @@
 # with a key that is allowed to do nothing else (see docs/server-setup.md).
 #
 # Environment:
-#   TUNNEL_HOST             server to connect to
+#   TUNNEL_HOST             server to connect to (kept as a secret so the
+#                           address is masked in public logs)
 #   TUNNEL_USER             restricted account on that server
 #   TUNNEL_SSH_PRIVATE_KEY  private key of that account (a secret)
 #   TUNNEL_KNOWN_HOSTS      the server's host key line(s), as printed by
-#                           `ssh-keyscan`. The connection is refused if the
-#                           server presents a different key.
+#                           `ssh-keyscan` (a secret: it contains the address).
+#                           The connection is refused if the server presents
+#                           a different key.
 #   TUNNEL_PORT             SSH port                       (default 22)
 #   TUNNEL_FORWARDS         space-separated forwards       (default below)
 set -euo pipefail
@@ -64,7 +66,9 @@ for forward in "${forwards[@]}"; do
   local_port="${forward%%:*}"
   for _ in $(seq 1 20); do
     if (exec 3<> "/dev/tcp/127.0.0.1/${local_port}") 2> /dev/null; then
-      echo "tunnel ready: localhost:${local_port} -> ${TUNNEL_HOST} ${forward#*:}"
+      # The server address is deliberately not printed: workflow logs of a
+      # public repository are public.
+      echo "tunnel ready: localhost:${local_port} -> ${forward#*:} on the server"
       continue 2
     fi
     sleep 0.5
