@@ -1,0 +1,19 @@
+# Backend settings for the Floci emulator (http://localhost:4566).
+# Used as:  terraform init -backend-config=../backend-config/floci.s3.tfbackend \
+#                          -backend-config="key=<stack>/terraform.tfstate"
+bucket = "devops-task-tfstate"
+region = "us-east-1"
+
+# S3-native state locking: Terraform writes <key>.tflock with a conditional
+# PUT, so two applies can never run against the same state at once. This
+# replaces the older DynamoDB lock table.
+use_lockfile = true
+
+# --- emulator-specific -------------------------------------------------------
+endpoints = {
+  s3 = "http://localhost:4566"
+}
+use_path_style              = true
+skip_credentials_validation = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
