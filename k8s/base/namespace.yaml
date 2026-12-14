@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devops-task
+  labels:
+    # Pod Security Admission: the API server itself rejects any pod in this
+    # namespace that is not hardened (root user, privilege escalation, extra
+    # capabilities, no seccomp profile). The Deployment below complies.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: devops-task
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: devops-task
+      app.kubernetes.io/managed-by: kustomize
+
+# Generated ConfigMaps get a content hash in their name. Changing a value
+# therefore changes the Deployment's pod template and triggers a normal
+# rolling update; a hand-written ConfigMap would silently leave old pods
+# running with the old configuration.
+configMapGenerator:
+  - name: app-config
+    literals:
+      - PORT=8080
+      - APP_ENV=development
+      - LOG_LEVEL=info
+      - SHUTDOWN_TIMEOUT=10s

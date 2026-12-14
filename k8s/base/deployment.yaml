@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devops-task
+spec:
+  replicas: 2
+  # Old ReplicaSets kept for `kubectl rollout undo`.
+  revisionHistoryLimit: 5
+  # A new pod must stay ready this long before it counts as available, so a
+  # pod that crashes right after starting cannot advance the rollout.
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Zero downtime: add one new pod, wait until it is ready, only then
+      # remove an old one. Capacity never drops below the desired count.
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: devops-task
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: devops-task
+    spec:
+      serviceAccountName: devops-task
+      automountServiceAccountToken: false
+      # Must cover preStop (5s) + the app's own shutdown timeout (10s).
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # Prefer one replica per node so a single node failure cannot take
+      # the whole service down.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: devops-task
+      containers:
+        - name: app
+          # The name is a placeholder; each overlay sets the real registry
+          # and tag through Kustomize's `images:` field.
+          image: devops-task-go
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: DEBUG_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: debug-token
+                  # Without the Secret the pod still starts; the
+                  # fault-injection endpoint simply stays disabled.
+                  optional: true
+          resources:
+            # Requests are what the scheduler reserves and what the HPA's
+            # CPU percentage is measured against. The service idles at a few
+            # millicores and ~10 MiB.
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            # Limits cap a misbehaving pod. Memory limit = hard kill (OOM);
+            # CPU limit = throttling.
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          # Startup: give the process up to 30s to come up before the
+          # liveness probe is allowed to restart it.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 1
+            failureThreshold: 30
+          # Readiness: gate traffic. Two failures (10s) remove the pod from
+          # the Service; it is added back as soon as it passes again.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          # Liveness: restart a hung process. Deliberately slower and more
+          # tolerant than readiness so a brief stall is not turned into a
+          # restart loop.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            # Kubernetes removes the pod from Service endpoints and sends
+            # SIGTERM at the same time. Sleeping first lets the endpoint
+            # removal reach every proxy before the app stops accepting
+            # connections. Uses the built-in sleep action because the image
+            # is distroless and has no `sleep` binary.
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL

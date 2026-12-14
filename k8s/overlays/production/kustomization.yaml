@@ -1,0 +1,58 @@
+# Production on a real cluster (for example EKS). Rendered and schema-checked
+# in CI; not applied anywhere in this project.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: devops-task-go
+    newName: 000000000000.dkr.ecr.us-east-1.amazonaws.com/devops-task/go
+    newTag: 1.0.0
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - APP_ENV=production
+      - LOG_LEVEL=info
+
+patches:
+  # More replicas and a higher ceiling than staging.
+  - target:
+      kind: Deployment
+      name: devops-task
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: devops-task
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 12
+  # With three replicas, keep two up during node maintenance.
+  - target:
+      kind: PodDisruptionBudget
+      name: devops-task
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 2
+  - target:
+      kind: Ingress
+      name: devops-task
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: devops-task.example.com
+
+# No secretGenerator here: on a shared cluster the app-secrets Secret is
+# created by the External Secrets Operator from AWS Secrets Manager (see
+# "Kubernetes on EKS" in the README), never from a file in this repository.
