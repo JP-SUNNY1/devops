@@ -1,0 +1,55 @@
+Ansible playbook: test of the FULL hardening role in a throwaway container
+(Ubuntu 24.04 with systemd and sshd, on a workstation; the sysctl tag is skipped
+there because one of its settings is global to the host kernel)
+
+$ # lock-out guard, run as a user who has no authorized key
+[ERROR]: Task failed: Action failed: The login user has no authorized SSH key. Add one and confirm that key login works before password login is turned off, or set hardening_ssh_password_authentication to true.
+test-target                : ok=2    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+
+=== before: key login
+deploy
+sudo-ok
+=== before: no key offered
+deploy@127.0.0.1: Permission denied (publickey,password).
+=== dry run (--check --diff)
+test-target                : ok=10   changed=6    unreachable=0    failed=0    skipped=6    rescued=0    ignored=0   
+exit=0
+=== real run
+test-target                : ok=15   changed=11   unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+exit=0
+=== second run
+test-target                : ok=13   changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+exit=0
+=== after: key login
+deploy
+=== after: no key offered
+deploy@127.0.0.1: Permission denied (publickey).
+=== after: state on the target
+maxauthtries 3
+permitrootlogin without-password
+passwordauthentication no
+kbdinteractiveauthentication no
+x11forwarding no
+Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), deny (routed)
+New profiles: skip
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW IN    Anywhere                  
+Status for the jail: sshd
+|- Filter
+|  |- Currently failed:	0
+|  |- Total failed:	0
+enabled
+enabled
+enabled
+active
+active
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Starting system-health.service - System health check (CPU, memory, disk, load)...
+system-health.service: Deactivated successfully.
+Finished system-health.service - System health check (CPU, memory, disk, load).
+system-health

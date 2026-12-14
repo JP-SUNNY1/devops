@@ -28,6 +28,9 @@ coverage.html
 # --- script output ---
 health_log.txt*
 
+# --- Ansible: real server addresses ---
+ansible/inventory.ini
+
 # --- editors / OS ---
 .idea/
 .vscode/

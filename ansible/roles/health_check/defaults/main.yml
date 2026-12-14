@@ -1,0 +1,4 @@
+# Slack or Discord webhook that receives a message when the check reports a
+# warning or worse. Empty = no messages. It is a secret: pass it from
+# Ansible Vault or with -e on the command line, never commit it.
+health_check_webhook_url: ""

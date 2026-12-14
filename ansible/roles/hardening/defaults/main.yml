@@ -1,0 +1,13 @@
+# TCP ports of the host that stay reachable from outside. Everything else
+# coming in is dropped. 22 is SSH.
+hardening_allowed_tcp_ports: [22]
+
+# Whether this role touches the SSH daemon at all. Set to false for a server
+# whose login method must not change; the rest of the role still applies.
+hardening_manage_ssh: true
+
+# SSH: password login off, root only with a key. Before turning passwords
+# off the role checks that the login user has an authorized key and stops
+# if not, so a run cannot lock you out.
+hardening_ssh_password_authentication: false
+hardening_ssh_permit_root_login: prohibit-password

@@ -1,0 +1,2 @@
+# True only in a dry run on a machine where the packages are still missing.
+hardening_dry_run_without_packages: "{{ ansible_check_mode and (hardening_packages is changed) }}"
