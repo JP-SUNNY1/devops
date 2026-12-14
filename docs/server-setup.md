@@ -21,7 +21,7 @@ Requires Docker with the Compose plugin.
 
 ```bash
 # on the server
-mkdir -p /opt/floci && cd /opt/floci
+mkdir -p /opt/devops-task/floci && cd /opt/devops-task/floci
 # copy floci/docker-compose.yml from this repository here, then:
 docker pull alpine/socat:1.8.1.3      # see the note in the Compose file
 docker compose up -d
@@ -33,21 +33,45 @@ ss -ltn | grep 4566                   # must show 127.0.0.1:4566, never 0.0.0.0
 
 For every emulated EC2 instance Floci 2.6.0 publishes two ports on **all**
 interfaces: the instance's SSH port (2200 and up) and one port per security
-group rule (30000 and up). The second is the application and is meant to be
-public. The first is not needed at all, since deployments use SSM.
+group rule (30000 and up). The second is the application. The first is not
+needed at all, since deployments use SSM.
 
-Docker publishes ports ahead of `ufw`, so the rule goes in Docker's own
-`DOCKER-USER` chain:
+Docker publishes ports ahead of a host firewall such as `ufw`, so the rule
+goes in Docker's own `DOCKER-USER` chain. A small systemd unit re-creates it
+after every boot, once Docker has started:
 
 ```bash
-# on the server: drop connections arriving from outside for the instances' SSH ports
+# on the server
+cat > /usr/local/sbin/devops-task-firewall <<'EOF'
+#!/bin/sh
+set -eu
 WAN="$(ip route show default | awk '{print $5; exit}')"
-iptables -I DOCKER-USER -i "$WAN" -p tcp -m conntrack --ctorigdstport 2200:2299 -j DROP
-# make it survive a reboot (Debian/Ubuntu)
-apt-get install -y iptables-persistent && netfilter-persistent save
+iptables -C DOCKER-USER -i "$WAN" -p tcp -m conntrack --ctorigdstport 2200:2299 -j DROP 2>/dev/null ||
+  iptables -I DOCKER-USER -i "$WAN" -p tcp -m conntrack --ctorigdstport 2200:2299 -j DROP
+EOF
+chmod 755 /usr/local/sbin/devops-task-firewall
+
+cat > /etc/systemd/system/devops-task-firewall.service <<'EOF'
+[Unit]
+Description=Block outside access to the emulated instances' SSH ports
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/devops-task-firewall
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now devops-task-firewall.service
 ```
 
-This rule does not touch the server's own SSH on port 22.
+The rule only matches traffic forwarded to containers; it does not touch the
+server's own SSH on port 22. Verified from outside: ports 2200 and 2201 no
+longer connect, and port 4566 was never open.
 
 ## 3. Create the restricted tunnel account
 
@@ -63,7 +87,7 @@ ssh-keygen -t ed25519 -N '' -C github-actions-tunnel -f ./tunnel_key
 useradd --system --create-home --shell /usr/sbin/nologin floci-tunnel
 install -d -m 700 -o floci-tunnel -g floci-tunnel /home/floci-tunnel/.ssh
 cat > /home/floci-tunnel/.ssh/authorized_keys <<'EOF'
-restrict,port-forwarding,permitopen="127.0.0.1:4566" ssh-ed25519 AAAA…paste tunnel_key.pub here… github-actions-tunnel
+restrict,port-forwarding,permitopen="127.0.0.1:4566",permitopen="127.0.0.1:30000",permitopen="127.0.0.1:30001" ssh-ed25519 AAAA…paste tunnel_key.pub here… github-actions-tunnel
 EOF
 chown floci-tunnel:floci-tunnel /home/floci-tunnel/.ssh/authorized_keys
 chmod 600 /home/floci-tunnel/.ssh/authorized_keys
@@ -75,7 +99,7 @@ What the options do:
 |--------|--------|
 | `restrict` | turns off everything: terminal, agent and X11 forwarding, port forwarding, `~/.ssh/rc` |
 | `port-forwarding` | turns port forwarding back on |
-| `permitopen="127.0.0.1:4566"` | …but only to this one destination |
+| `permitopen="127.0.0.1:…"` | …but only to these three destinations: the emulator API (4566) and the two environments' app ports (30000 staging, 30001 production) |
 | shell `nologin` | even without the options there is no shell to get |
 
 Check it from the workstation:
@@ -95,11 +119,10 @@ as above: a command is refused, the permitted forward reaches the emulator,
 a forward to any other port is refused, and a wrong host key stops the
 connection before authentication.
 
-If the smoke test cannot reach the application's port from the internet
-(a provider firewall, for example), add the port to `permitopen` and set
-the `TUNNEL_FORWARDS` variable in the GitHub environment, for example
-`4566:127.0.0.1:4566 18080:127.0.0.1:30000`, with
-`APP_URL=http://localhost:18080`.
+The app ports are forwarded as well so that the pipeline's smoke test can
+run through the tunnel. The application is also reachable directly on the
+server's ports 30000 and 30001, but calling it that way would print the
+server's address in the public workflow log.
 
 ## 4. Record the server's host key
 
@@ -146,16 +169,21 @@ gh variable set AWS_REGION           --body us-east-1
 gh variable set AWS_ENDPOINT_URL     --body http://localhost:4566
 gh variable set AWS_DEPLOY_ROLE_ARN  --body arn:aws:iam::000000000000:role/devops-task-github-deploy
 gh variable set ECR_REPOSITORY       --body devops-task/go
-gh variable set TUNNEL_HOST          --body <server>
 gh variable set TUNNEL_USER          --body floci-tunnel
-gh variable set TUNNEL_KNOWN_HOSTS   < known_hosts_line
-gh secret   set TUNNEL_SSH_PRIVATE_KEY < ./tunnel_key
 
-# The two deploy environments and the address each smoke test calls.
+# Secrets: masked in logs. Read from stdin or a file, never typed as arguments.
+gh secret set TUNNEL_HOST            --body <server>
+gh secret set TUNNEL_KNOWN_HOSTS     < known_hosts_line
+gh secret set TUNNEL_SSH_PRIVATE_KEY < ./tunnel_key
+
+# The two deploy environments. Each forwards the emulator API and its own
+# app port, and its smoke test calls the app through the tunnel.
 gh api -X PUT repos/{owner}/{repo}/environments/staging
 gh api -X PUT repos/{owner}/{repo}/environments/production
-gh variable set APP_URL --env staging    --body http://<server>:30000
-gh variable set APP_URL --env production --body http://<server>:30001
+gh variable set TUNNEL_FORWARDS --env staging    --body "4566:127.0.0.1:4566 18080:127.0.0.1:30000"
+gh variable set TUNNEL_FORWARDS --env production --body "4566:127.0.0.1:4566 18080:127.0.0.1:30001"
+gh variable set APP_URL         --env staging    --body http://localhost:18080
+gh variable set APP_URL         --env production --body http://localhost:18080
 
 rm ./tunnel_key ./tunnel_key.pub known_hosts_line
 ```
@@ -169,8 +197,12 @@ The private key now exists in one place, GitHub's encrypted secret store.
 gh variable set DEPLOY_ENABLED --body false
 gh secret delete TUNNEL_SSH_PRIVATE_KEY
 
+gh secret delete TUNNEL_HOST
+gh secret delete TUNNEL_KNOWN_HOSTS
+
 # server
 userdel -r floci-tunnel
-cd /opt/floci && docker ps -aq --filter name=floci-aws- | xargs -r docker rm -f
+systemctl disable --now devops-task-firewall.service
+cd /opt/devops-task/floci && docker ps -aq --filter name=floci-aws- | xargs -r docker rm -f
 docker compose down -v
 ```

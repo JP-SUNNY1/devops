@@ -337,9 +337,15 @@ SSH tunnel:
 | Name | Kind | Purpose |
 |------|------|---------|
 | `AWS_ENDPOINT_URL` | repository variable | `http://localhost:4566`; its presence selects the emulator path |
-| `TUNNEL_HOST`, `TUNNEL_USER` | repository variables | server and restricted account for the tunnel |
-| `TUNNEL_KNOWN_HOSTS` | repository variable | the server's SSH host key; the tunnel refuses any other key |
-| `TUNNEL_SSH_PRIVATE_KEY` | **secret** | key of the restricted account, which may forward one port and nothing else |
+| `TUNNEL_USER` | repository variable | restricted account on the server |
+| `TUNNEL_FORWARDS` | variable in each environment | ports forwarded through the tunnel: the emulator API and that environment's app port |
+| `TUNNEL_HOST` | **secret** | server address. Not sensitive in itself, but a secret is masked in logs, and the logs of a public repository are public |
+| `TUNNEL_KNOWN_HOSTS` | **secret** | the server's SSH host key; the tunnel refuses any other key |
+| `TUNNEL_SSH_PRIVATE_KEY` | **secret** | key of the restricted account, which may forward three named ports and nothing else |
+
+With the emulator, `APP_URL` is a `localhost` address reached through the
+tunnel, so the smoke test does not publish where the server is. The setup is
+described in [`docs/server-setup.md`](docs/server-setup.md).
 
 GitHub environments `staging` and `production` must exist. Adding required
 reviewers to `production` turns the last job into a manual approval.
@@ -806,8 +812,9 @@ systemctl list-timers system-health.timer
 The service runs as a throw-away unprivileged user (`DynamicUser`) with a
 read-only view of the system, and writes to `/var/log/system-health/`. Exit
 code 1 is treated as a successful run with a finding; 2 and 3 mark the unit
-as failed, so `systemctl --failed` shows them. The unit files pass
-`systemd-analyze verify`; they have not yet been run on a server.
+as failed, so `systemctl --failed` shows them. The units pass
+`systemd-analyze verify` and run on the Ubuntu 24.04 test server: the timer
+fires every five minutes and the service exits 0 as a dynamic user.
 
 A cron alternative is in [`deploy/cron/system-health`](deploy/cron/system-health):
 
@@ -1011,7 +1018,7 @@ not for one.
 9. **A larger histogram resolution** below 1 ms, or native histograms, so
    latency percentiles are meaningful for a service this fast.
 10. **Ansible** for server hardening and for installing the health check,
-    and the systemd units exercised on a real host.
+    instead of the manual steps in `docs/server-setup.md`.
 11. **The Node service** through the same release path, if it were to be
     more than a comparison.
 
