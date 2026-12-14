@@ -10,6 +10,8 @@
 #                  (default 127.0.0.1; 0.0.0.0 makes them public)
 #   APP_PORT       host port of the app's ingress        (default 8090)
 #   GRAFANA_PORT   host port of Grafana                  (default 3001)
+#   API_PORT       host port of the Kubernetes API, always on 127.0.0.1
+#                  (default 6550)
 #   APP_IMAGE      image to deploy, e.g. registry/repo:tag. It is pulled and
 #                  imported into the cluster. Default: build apps/go.
 #
@@ -27,6 +29,7 @@ readonly KPS_CHART_VERSION="96.2.1"
 readonly BIND_ADDRESS="${BIND_ADDRESS:-127.0.0.1}"
 readonly APP_PORT="${APP_PORT:-8090}"
 readonly GRAFANA_PORT="${GRAFANA_PORT:-3001}"
+readonly API_PORT="${API_PORT:-6550}"
 
 cd "$(dirname "$0")/.."
 version="$(cat VERSION)"
@@ -44,9 +47,12 @@ else
   log "creating cluster ${CLUSTER} (1 server, 2 agents)"
   # Two ports reach the cluster from outside, both through k3d's load
   # balancer: the ingress controller (port 80 inside) and Grafana (3000).
+  # The Kubernetes API is published on this machine only. Without
+  # --api-port k3d publishes it on every address, on a random port.
   k3d cluster create "$CLUSTER" \
     --image "$K3S_IMAGE" \
     --servers 1 --agents 2 \
+    --api-port "127.0.0.1:${API_PORT}" \
     --port "${BIND_ADDRESS}:${APP_PORT}:80@loadbalancer" \
     --port "${BIND_ADDRESS}:${GRAFANA_PORT}:3000@loadbalancer" \
     --wait --timeout 180s
