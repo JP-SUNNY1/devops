@@ -10,6 +10,7 @@ k8s/overlays/*/secret.env
 
 # --- Terraform ---
 **/.terraform/
+**/.terraform-validate/
 *.tfstate
 *.tfstate.*
 *.tfplan

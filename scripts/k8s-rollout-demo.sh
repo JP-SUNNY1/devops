@@ -25,6 +25,21 @@ trap 'kill "${probe_pid:-}" 2> /dev/null || true; rm -f "$results"' EXIT
 
 run() { printf '\n$ %s\n' "$*"; "$@"; }
 
+# `rollout status` returns as soon as the new pods are ready. The replaced
+# pods are still shutting down at that moment (preStop sleep, then SIGTERM)
+# and, by design, keep answering until they exit. Wait for them to be gone
+# before asking "which version is serving now?", so the answer is not a
+# last reply from a pod on its way out.
+wait_for_old_pods() {
+  local want
+  want="$(kubectl -n "$NAMESPACE" get deployment/devops-task -o jsonpath='{.spec.replicas}')"
+  for _ in $(seq 1 60); do
+    [[ "$(kubectl -n "$NAMESPACE" get pods -l app.kubernetes.io/name=devops-task --no-headers | wc -l)" -le "$want" ]] && return 0
+    sleep 1
+  done
+  echo "warning: old pods are still terminating after 60s" >&2
+}
+
 echo "==> building and importing devops-task-go:${NEW_VERSION}"
 docker build --quiet --build-arg VERSION="$NEW_VERSION" -t "devops-task-go:${NEW_VERSION}" apps/go > /dev/null
 k3d image import "devops-task-go:${NEW_VERSION}" --cluster "$CLUSTER" > /dev/null
@@ -48,6 +63,7 @@ echo "==> rolling update to ${NEW_VERSION}"
 run kubectl -n "$NAMESPACE" set image deployment/devops-task "app=devops-task-go:${NEW_VERSION}"
 run kubectl -n "$NAMESPACE" annotate deployment/devops-task --overwrite "kubernetes.io/change-cause=update to ${NEW_VERSION}"
 run kubectl -n "$NAMESPACE" rollout status deployment/devops-task --timeout=180s
+wait_for_old_pods
 run curl -s -H "$HOST_HEADER" "$URL"
 
 echo
@@ -55,6 +71,7 @@ echo "==> rollback"
 run kubectl -n "$NAMESPACE" rollout undo deployment/devops-task
 run kubectl -n "$NAMESPACE" annotate deployment/devops-task --overwrite "kubernetes.io/change-cause=rollback from ${NEW_VERSION}"
 run kubectl -n "$NAMESPACE" rollout status deployment/devops-task --timeout=180s
+wait_for_old_pods
 run curl -s -H "$HOST_HEADER" "$URL"
 
 sleep 2

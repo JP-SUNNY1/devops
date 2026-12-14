@@ -1,0 +1,13 @@
+===== 2026-12-14T10:37:20+0000 host=a18729982235 status=HEALTHY =====
+CPU usage:     8.5% (warn 90%, critical 97%)
+Memory usage:  44.8% (6622 MB of 14780 MB; warn 85%, critical 95%)
+Load average:  3.50 2.66 2.07 (1, 5, 15 min; 12 CPU cores)
+Disk usage (warn 80%, critical 90%):
+   75%    168143 MB of   238220 MB  ext4     /etc/hosts
+Top 5 processes by memory:
+      PID  USER          MEM%    RSS_MB  COMMAND
+      477  root           0.6        97  dockerd
+      510  root           0.3        47  containerd
+     4628  root           0.1        19  containerd-shim
+     4650  65532          0.0         9  server
+     4606  root           0.0         4  docker-proxy

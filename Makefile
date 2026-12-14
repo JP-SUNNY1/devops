@@ -121,9 +121,11 @@ floci-down: ## Stop Floci and delete everything it emulated
 .PHONY: tf-fmt
 tf-fmt: ## Check Terraform formatting and validate every stack
 	terraform -chdir=terraform fmt -check -recursive
+	@# A separate data directory, so validating never touches the working
+	@# directory that is initialised against the real state backend.
 	@for s in bootstrap shared app; do \
-		terraform -chdir=terraform/$$s init -backend=false -input=false >/dev/null; \
-		terraform -chdir=terraform/$$s validate; \
+		TF_DATA_DIR=.terraform-validate terraform -chdir=terraform/$$s init -backend=false -input=false >/dev/null; \
+		TF_DATA_DIR=.terraform-validate terraform -chdir=terraform/$$s validate; \
 	done
 
 .PHONY: tf-bootstrap

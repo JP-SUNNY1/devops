@@ -1,0 +1,23 @@
+$ kubectl -n devops-task get deployment,pods,service,ingress,hpa,pdb -o wide
+NAME                          READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                 SELECTOR
+deployment.apps/devops-task   2/2     2            2           48m   app          devops-task-go:1.0.0   app.kubernetes.io/name=devops-task
+
+NAME                              READY   STATUS    RESTARTS      AGE   IP           NODE                      NOMINATED NODE   READINESS GATES
+pod/devops-task-9c95678fb-77rhf   1/1     Running   1 (25s ago)   97s   10.42.2.17   k3d-devops-task-agent-0   <none>           <none>
+pod/devops-task-9c95678fb-jvthd   1/1     Running   1 (26s ago)   90s   10.42.1.15   k3d-devops-task-agent-1   <none>           <none>
+
+NAME                  TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE   SELECTOR
+service/devops-task   ClusterIP   10.43.110.97   <none>        80/TCP    48m   app.kubernetes.io/name=devops-task
+
+NAME                                    CLASS     HOSTS                   ADDRESS                            PORTS   AGE
+ingress.networking.k8s.io/devops-task   traefik   devops-task.localhost   172.20.0.2,172.20.0.3,172.20.0.4   80      48m
+
+NAME                                              REFERENCE                TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/devops-task   Deployment/devops-task   cpu: <unknown>/70%   2         6         2          48m
+
+NAME                                     MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/devops-task   1               N/A               1                     48m
+
+$ kubectl -n devops-task get pod -l app.kubernetes.io/name=devops-task -o jsonpath={range .items[0].spec.containers[*]}{.securityContext}{'\n'}{end}
+{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}
+
