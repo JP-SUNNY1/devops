@@ -28,6 +28,7 @@ env:
   TERRAFORM_VERSION: 1.17.3
   KUBECONFORM_VERSION: v0.8.0
   HELM_VERSION: v4.3.3
+  ANSIBLE_LINT_VERSION: 26.11.1
   PROMETHEUS_IMAGE: prom/prometheus:v3.17.0
 
 jobs:
@@ -220,6 +221,12 @@ jobs:
           yq '.spec' k8s/monitoring/prometheusrule.yaml > "$RUNNER_TEMP/k8s-rules.yml"
           docker run --rm -v "$RUNNER_TEMP/k8s-rules.yml:/rules.yml:ro" \
             --entrypoint promtool "$PROMETHEUS_IMAGE" check rules /rules.yml
+
+      # ansible-lint also runs Ansible's own syntax check. It installs the
+      # collections listed in ansible/requirements.yml by itself.
+      - name: Ansible playbook
+        working-directory: ansible
+        run: pipx run --spec "ansible-lint==${ANSIBLE_LINT_VERSION}" ansible-lint
 
       - name: Compose files are valid
         run: |

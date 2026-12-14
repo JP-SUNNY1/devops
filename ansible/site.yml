@@ -1,0 +1,16 @@
+# Brings an Ubuntu server to a known state: basic hardening, and the health
+# check with its five-minute timer.
+#
+#   ansible-playbook site.yml --check --diff      # dry run first, always
+#   ansible-playbook site.yml                     # everything
+#   ansible-playbook site.yml --tags health       # only the health check
+#
+# Safe to run again: a second run reports changed=0.
+- name: Harden the server and install the health check
+  hosts: servers
+  become: true
+  roles:
+    - role: hardening
+      tags: [hardening]
+    - role: health_check
+      tags: [health]

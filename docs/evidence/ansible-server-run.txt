@@ -1,0 +1,86 @@
+Ansible playbook applied to the test server
+(SSH settings deliberately left alone on this server: hardening_manage_ssh=false.
+ The server's address is replaced by its inventory name, app-server.)
+
+$ ansible-playbook site.yml --check --diff        # dry run, changes nothing
+  ok       Gathering Facts
+  changed  hardening : Install security tooling
+  ok       hardening : Note what a dry run cannot preview
+  changed  hardening : Turn on automatic security updates
+  skipped  hardening : Look for an authorized SSH key of the login user
+  skipped  hardening : Stop if turning passwords off would lock the login user out
+  skipped  hardening : Write the SSH daemon settings
+  skipped  hardening : Ban addresses that keep failing SSH logins
+  skipped  hardening : Start fail2ban at boot
+  skipped  hardening : Allow the listed TCP ports  (x2)
+  skipped  hardening : Drop everything else coming in and enable the firewall
+  changed  hardening : Apply kernel network settings  (x6)
+  ok       health_check : Install the health check script
+  ok       health_check : Install the systemd service and timer  (x2)
+  skipped  health_check : Configure the alert webhook
+  ok       health_check : Enable the five-minute timer
+app-server : ok=8 changed=3 unreachable=0 failed=0 skipped=8 rescued=0 ignored=0 
+
+$ ansible-playbook site.yml --diff                # first real run
+  ok       Gathering Facts
+  changed  hardening : Install security tooling
+  skipped  hardening : Note what a dry run cannot preview
+  changed  hardening : Turn on automatic security updates
+  skipped  hardening : Look for an authorized SSH key of the login user
+  skipped  hardening : Stop if turning passwords off would lock the login user out
+  skipped  hardening : Write the SSH daemon settings
+  changed  hardening : Ban addresses that keep failing SSH logins
+  ok       hardening : Start fail2ban at boot
+  changed  hardening : Allow the listed TCP ports
+  changed  hardening : Drop everything else coming in and enable the firewall
+  changed  hardening : Apply kernel network settings  (x6)
+  ok       health_check : Install the health check script
+  ok       health_check : Install the systemd service and timer  (x2)
+  skipped  health_check : Configure the alert webhook
+  ok       health_check : Enable the five-minute timer
+  changed  hardening : Restart fail2ban
+app-server : ok=12 changed=7 unreachable=0 failed=0 skipped=5 rescued=0 ignored=0 
+
+$ ansible-playbook site.yml                       # second run: nothing left to change
+app-server : ok=11 changed=0 unreachable=0 failed=0 skipped=5 rescued=0 ignored=0 
+
+State of the server afterwards
+------------------------------
+$ ufw status verbose
+Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), deny (routed)
+New profiles: skip
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW IN    Anywhere                  
+22/tcp (v6)                ALLOW IN    Anywhere (v6)             
+
+$ fail2ban-client status sshd
+Status for the jail: sshd
+|- Filter
+|  |- Currently failed:	4
+|  |- Total failed:	8
+|  `- Journal matches:	_SYSTEMD_UNIT=sshd.service + _COMM=sshd
+`- Actions
+   |- Currently banned:	1
+   |- Total banned:	1
+   `- Banned IP list:	(addresses removed from this file)
+
+$ sysctl ...
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.tcp_syncookies = 1
+kernel.dmesg_restrict = 1
+
+$ cat /etc/apt/apt.conf.d/20auto-upgrades
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+
+$ systemctl is-enabled fail2ban ufw unattended-upgrades system-health.timer
+enabled enabled enabled enabled 
+
+$ ls /etc/ssh/sshd_config.d/        # unchanged: no hardening drop-in on this server
+50-cloud-init.conf

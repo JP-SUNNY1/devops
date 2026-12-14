@@ -1,0 +1,138 @@
+# --- patches --------------------------------------------------------------------
+- name: Install security tooling
+  ansible.builtin.apt:
+    name: [unattended-upgrades, fail2ban, ufw]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: hardening_packages
+
+# A dry run (--check) installs nothing. On a machine that does not have the
+# packages yet, the tasks that configure them would have nothing to look at
+# and fail, so they are skipped there and the dry run says so.
+- name: Note what a dry run cannot preview
+  ansible.builtin.debug:
+    msg: >-
+      fail2ban and ufw are not installed yet, so this dry run cannot preview
+      their configuration. The real run installs and configures them.
+  when: hardening_dry_run_without_packages
+
+- name: Turn on automatic security updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+# --- SSH ------------------------------------------------------------------------
+- name: Harden the SSH daemon
+  when: hardening_manage_ssh | bool
+  tags: [ssh]
+  block:
+    - name: Look for an authorized SSH key of the login user
+      ansible.builtin.stat:
+        path: "~{{ ansible_user | default(ansible_user_id) }}/.ssh/authorized_keys"
+      register: hardening_authorized_keys
+
+    # Without this check, a run against an account that logs in with a
+    # password would close the only way in.
+    - name: Stop if turning passwords off would lock the login user out
+      ansible.builtin.assert:
+        that:
+          - (hardening_ssh_password_authentication | bool) or
+            (hardening_authorized_keys.stat.exists and hardening_authorized_keys.stat.size > 0)
+        fail_msg: >-
+          The login user has no authorized SSH key. Add one and confirm that
+          key login works before password login is turned off, or set
+          hardening_ssh_password_authentication to true.
+        quiet: true
+
+    # A drop-in file instead of editing sshd_config. sshd keeps the FIRST
+    # value it reads for each setting, so the file name must sort before the
+    # ones the distribution ships (50-cloud-init.conf turns passwords on).
+    - name: Write the SSH daemon settings
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
+        owner: root
+        group: root
+        mode: "0600"
+        validate: /usr/sbin/sshd -t -f %s
+        content: |
+          PasswordAuthentication {{ hardening_ssh_password_authentication | bool | ternary('yes', 'no') }}
+          KbdInteractiveAuthentication no
+          PermitRootLogin {{ hardening_ssh_permit_root_login }}
+          PermitEmptyPasswords no
+          MaxAuthTries 3
+          X11Forwarding no
+      notify: Restart ssh
+
+# --- brute-force protection -----------------------------------------------------
+- name: Ban addresses that keep failing SSH logins
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [sshd]
+      enabled = true
+      backend = systemd
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
+  notify: Restart fail2ban
+  when: not hardening_dry_run_without_packages
+
+- name: Start fail2ban at boot
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+  when: not hardening_dry_run_without_packages
+
+# --- firewall -------------------------------------------------------------------
+# The allowed ports are added BEFORE the firewall is switched on, so the SSH
+# connection this playbook runs over is never cut.
+- name: Allow the listed TCP ports
+  community.general.ufw:
+    rule: allow
+    port: "{{ item | string }}"
+    proto: tcp
+  loop: "{{ hardening_allowed_tcp_ports }}"
+  when: not hardening_dry_run_without_packages
+  tags: [firewall]
+
+- name: Drop everything else coming in and enable the firewall
+  community.general.ufw:
+    state: enabled
+    default: deny
+    direction: incoming
+  when: not hardening_dry_run_without_packages
+  tags: [firewall]
+
+# --- kernel network settings ------------------------------------------------------
+# Conservative values that do not interfere with Docker or Kubernetes
+# networking. IP forwarding is deliberately left alone: containers need it.
+- name: Apply kernel network settings
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-hardening.conf
+    reload: true
+  loop:
+    # Do not let other hosts rewrite this machine's routing table.
+    - { name: net.ipv4.conf.all.accept_redirects, value: "0" }
+    - { name: net.ipv4.conf.default.accept_redirects, value: "0" }
+    - { name: net.ipv4.conf.all.accept_source_route, value: "0" }
+    # This machine is not a router for its neighbours.
+    - { name: net.ipv4.conf.all.send_redirects, value: "0" }
+    # Keep answering during a SYN flood.
+    - { name: net.ipv4.tcp_syncookies, value: "1" }
+    # The kernel log can leak addresses useful to an attacker; root only.
+    - { name: kernel.dmesg_restrict, value: "1" }
+  loop_control:
+    label: "{{ item.name }}"
+  tags: [sysctl]

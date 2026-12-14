@@ -177,6 +177,14 @@ k8s-up: ## Create the local k3d cluster and deploy the app
 k8s-down: ## Delete the local k3d cluster
 	k3d cluster delete devops-task
 
+.PHONY: ansible-check
+ansible-check: ## Ansible: dry run against the hosts in ansible/inventory.ini
+	cd ansible && ansible-playbook site.yml --check --diff
+
+.PHONY: ansible-apply
+ansible-apply: ## Ansible: apply the playbook to the hosts in ansible/inventory.ini
+	cd ansible && ansible-playbook site.yml --diff
+
 .PHONY: k8s-stack-up
 k8s-stack-up: ## k3d cluster with the Helm chart, kube-prometheus-stack and Tempo
 	./scripts/k8s-stack-up.sh
