@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,6 +27,10 @@ type Config struct {
 	// DebugToken enables the fault-injection endpoint when non-empty
 	// (DEBUG_TOKEN). It is a secret: callers must present it in a header.
 	DebugToken string
+	// TracingEndpoint is the base URL of an OTLP/HTTP receiver, for example
+	// http://tempo:4318 (OTEL_EXPORTER_OTLP_ENDPOINT, the standard
+	// OpenTelemetry variable). Empty means tracing is off.
+	TracingEndpoint string
 }
 
 var environmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
@@ -71,6 +76,14 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT must be a positive duration such as 10s, got %q", v)
 		}
 		cfg.ShutdownTimeout = d
+	}
+
+	if v := getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) URL such as http://tempo:4318, got %q", v)
+		}
+		cfg.TracingEndpoint = v
 	}
 
 	return cfg, nil

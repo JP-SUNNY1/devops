@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/jp-sunny1/devops/apps/go/internal/config"
 	"github.com/jp-sunny1/devops/apps/go/internal/version"
@@ -45,10 +48,27 @@ func New(cfg config.Config, logger *slog.Logger) *Server {
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.registry, promhttp.HandlerOpts{}))
 	mux.HandleFunc("GET /debug/fail", s.handleDebugFail)
 
-	// Middleware runs outside-in: request id, then observation (logs and
-	// metrics), then panic recovery closest to the handlers so that a panic
-	// is still recorded as a 500 by the observer.
-	s.handler = s.withRequestID(s.observe(s.recoverPanic(mux)))
+	// Middleware runs outside-in: request id, then tracing, then observation
+	// (logs and metrics), then panic recovery closest to the handlers so
+	// that a panic is still recorded as a 500 by the observer.
+	//
+	// Tracing sits outside the observer so that the log line the observer
+	// writes can carry the trace id. It uses the global tracer provider,
+	// which records nothing until tracing.Setup installs a real one. Health
+	// probes and metric scrapes are never traced: they are frequent and
+	// never the request someone is looking for.
+	traced := otelhttp.NewHandler(s.observe(s.recoverPanic(mux)), "http.request",
+		otelhttp.WithFilter(func(r *http.Request) bool {
+			return r.URL.Path != "/health" && r.URL.Path != "/metrics"
+		}),
+		// The span is named after the matched route ("GET /"), never the raw
+		// path: like a metric label, a span name must have few distinct
+		// values. The library calls this again once the router has matched.
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			return r.Method + " " + routeLabel(r)
+		}),
+	)
+	s.handler = s.withRequestID(traced)
 	return s
 }
 
@@ -135,6 +155,11 @@ func (s *Server) observe(next http.Handler) http.Handler {
 		route := routeLabel(r)
 		internal := route == "/health" || route == "/metrics"
 
+		// The request id on the span lets a trace be found from the id a
+		// client reports. Without a tracer this call does nothing.
+		span := trace.SpanFromContext(r.Context())
+		span.SetAttributes(attribute.String("request.id", w.Header().Get("X-Request-ID")))
+
 		// Health probes and Prometheus scrapes are infrastructure noise, not
 		// user traffic: they are kept out of the request metrics and only
 		// logged at debug level.
@@ -156,7 +181,7 @@ func (s *Server) observe(next http.Handler) http.Handler {
 		case rec.status >= http.StatusBadRequest:
 			level = slog.LevelWarn
 		}
-		s.log.LogAttrs(r.Context(), level, "http_request",
+		attrs := []slog.Attr{
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.String("route", route),
@@ -166,7 +191,13 @@ func (s *Server) observe(next http.Handler) http.Handler {
 			slog.String("request_id", w.Header().Get("X-Request-ID")),
 			slog.String("remote_addr", r.RemoteAddr),
 			slog.String("user_agent", r.UserAgent()),
-		)
+		}
+		// The link from this log line to its trace. Absent when the request
+		// is not traced, so the field never holds an empty value.
+		if sc := span.SpanContext(); sc.IsValid() {
+			attrs = append(attrs, slog.String("trace_id", sc.TraceID().String()))
+		}
+		s.log.LogAttrs(r.Context(), level, "http_request", attrs...)
 	})
 }
 

@@ -11,6 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"github.com/jp-sunny1/devops/apps/go/internal/config"
 	"github.com/jp-sunny1/devops/apps/go/internal/version"
 )
@@ -220,5 +225,97 @@ func TestUnsafeRequestIDIsReplaced(t *testing.T) {
 	rec := do(t, s, http.MethodGet, "/", map[string]string{"X-Request-ID": bad})
 	if got := rec.Header().Get("X-Request-ID"); got == bad || got == "" {
 		t.Errorf("X-Request-ID = %q, want a freshly generated id", got)
+	}
+}
+
+// recordSpans installs a tracer provider that keeps finished spans in
+// memory for the duration of one test.
+func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+	t.Helper()
+	recorder := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	// The process-wide provider cannot be put back to its initial state, so
+	// the test leaves one that records nothing, which behaves the same.
+	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
+	return recorder
+}
+
+func lastLogEntry(t *testing.T, logs *bytes.Buffer) map[string]any {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &entry); err != nil {
+		t.Fatalf("log line is not JSON: %v (%q)", err, lines[len(lines)-1])
+	}
+	return entry
+}
+
+func TestRequestProducesASpanNamedAfterTheRoute(t *testing.T) {
+	recorder := recordSpans(t)
+	s, logs := newTestServer(t, config.Config{})
+
+	do(t, s, http.MethodGet, "/", map[string]string{"X-Request-ID": "req-456"})
+
+	spans := recorder.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("recorded %d spans, want 1", len(spans))
+	}
+	if got := spans[0].Name(); got != "GET /" {
+		t.Errorf("span name = %q, want %q", got, "GET /")
+	}
+	// The log line and the span must point at each other.
+	traceID := spans[0].SpanContext().TraceID().String()
+	if got := lastLogEntry(t, logs)["trace_id"]; got != traceID {
+		t.Errorf("log trace_id = %v, want %s", got, traceID)
+	}
+	attrs := map[string]string{}
+	for _, kv := range spans[0].Attributes() {
+		attrs[string(kv.Key)] = kv.Value.AsString()
+	}
+	if attrs["request.id"] != "req-456" {
+		t.Errorf("span attribute request.id = %q, want req-456", attrs["request.id"])
+	}
+}
+
+func TestUnknownPathsShareOneSpanName(t *testing.T) {
+	recorder := recordSpans(t)
+	s, _ := newTestServer(t, config.Config{})
+
+	do(t, s, http.MethodGet, "/wp-login.php", nil)
+	do(t, s, http.MethodGet, "/.env", nil)
+
+	for _, span := range recorder.Ended() {
+		if span.Name() != "GET unmatched" {
+			t.Errorf("span name = %q, want %q", span.Name(), "GET unmatched")
+		}
+	}
+	if n := len(recorder.Ended()); n != 2 {
+		t.Errorf("recorded %d spans, want 2", n)
+	}
+}
+
+func TestHealthAndMetricsAreNotTraced(t *testing.T) {
+	recorder := recordSpans(t)
+	s, logs := newTestServer(t, config.Config{})
+
+	do(t, s, http.MethodGet, "/health", nil)
+	do(t, s, http.MethodGet, "/metrics", nil)
+
+	if n := len(recorder.Ended()); n != 0 {
+		t.Errorf("recorded %d spans for /health and /metrics, want 0", n)
+	}
+	if _, ok := lastLogEntry(t, logs)["trace_id"]; ok {
+		t.Error("an untraced request logged a trace_id")
+	}
+}
+
+func TestLogHasNoTraceIDWhenTracingIsOff(t *testing.T) {
+	otel.SetTracerProvider(noop.NewTracerProvider())
+	s, logs := newTestServer(t, config.Config{})
+
+	do(t, s, http.MethodGet, "/", nil)
+
+	if got, ok := lastLogEntry(t, logs)["trace_id"]; ok {
+		t.Errorf("log has trace_id %v although no tracer is installed", got)
 	}
 }
