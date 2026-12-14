@@ -1,0 +1,91 @@
+Cluster "devops-stack" on the test server, created by scripts/k8s-stack-up.sh
+(k3d: 1 server, 2 agents; application from the Helm chart; kube-prometheus-stack; Tempo)
+
+$ helm list --all-namespaces        # the two releases this repository installs
+NAME         NAMESPACE    REVISION  UPDATED                                  STATUS    CHART                          APP VERSION
+devops-task  devops-task  2         2026-12-14  deployed  devops-task-0.2.0              1.2.0      
+monitoring   monitoring   3         2026-12-14  deployed  kube-prometheus-stack-96.2.1   v0.95.2    
+
+$ kubectl get nodes
+NAME                        STATUS   ROLES           AGE   VERSION
+k3d-devops-stack-agent-0    Ready    <none>          52m   v1.35.5+k3s1
+k3d-devops-stack-agent-1    Ready    <none>          52m   v1.35.5+k3s1
+k3d-devops-stack-server-0   Ready    control-plane   52m   v1.35.5+k3s1
+
+$ kubectl -n devops-task get deploy,pods,svc,ingress,hpa,pdb,servicemonitor
+NAME                          READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/devops-task   2/2     2            2           40m
+
+NAME                               READY   STATUS    RESTARTS   AGE
+pod/devops-task-66cd69cc4f-6czcd   1/1     Running   0          34m
+pod/devops-task-66cd69cc4f-xjn99   1/1     Running   0          35m
+
+NAME                  TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)   AGE
+service/devops-task   ClusterIP   10.43.5.219   <none>        80/TCP    40m
+
+NAME                                    CLASS     HOSTS   ADDRESS                            PORTS   AGE
+ingress.networking.k8s.io/devops-task   traefik   *       172.19.0.2,172.19.0.3,172.19.0.4   80      40m
+
+NAME                                              REFERENCE                TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/devops-task   Deployment/devops-task   cpu: 15%/70%   2         6         2          40m
+
+NAME                                     MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/devops-task   1               N/A               1                     40m
+
+NAME                                               AGE
+servicemonitor.monitoring.coreos.com/devops-task   40m
+
+$ kubectl -n monitoring get pods,pvc
+NAME                                                       READY   STATUS    RESTARTS   AGE
+pod/monitoring-grafana-8595f746c7-9ccxq                    3/3     Running   0          78s
+pod/monitoring-kube-prometheus-operator-7dc4497449-bhcgm   1/1     Running   0          46m
+pod/monitoring-kube-state-metrics-b896d647c-6bv6t          1/1     Running   0          46m
+pod/monitoring-prometheus-node-exporter-k5ck2              1/1     Running   0          46m
+pod/monitoring-prometheus-node-exporter-vblzc              1/1     Running   0          46m
+pod/monitoring-prometheus-node-exporter-wbd4p              1/1     Running   0          46m
+pod/prometheus-monitoring-kube-prometheus-prometheus-0     2/2     Running   0          45m
+pod/tempo-0                                                1/1     Running   0          40m
+
+NAME                                                                                                                           STATUS   VOLUME        
+persistentvolumeclaim/data-tempo-0                                                                                             Bound    pvc-df34ae04-2
+persistentvolumeclaim/prometheus-monitoring-kube-prometheus-prometheus-db-prometheus-monitoring-kube-prometheus-prometheus-0   Bound    pvc-b9e6b799-2
+
+Prometheus: scrape targets
+  total: 21   down: 0
+  up{job="devops-task", pod="devops-task-66cd69cc4f-xjn99"} = 1
+  up{job="devops-task", pod="devops-task-66cd69cc4f-6czcd"} = 1
+
+Prometheus: the application alert rules (from the PrometheusRule object)
+  AppDown  health=ok  state=inactive
+  HighErrorRate  health=ok  state=inactive
+  HighLatencyP95  health=ok  state=inactive
+
+Prometheus: alerts firing right now
+  none
+
+Prometheus: request rate by status over the last 5 minutes (test traffic was running)
+  status 200: 7.05 req/s
+  status 404: 1.17 req/s
+
+Grafana: data sources and the provisioned dashboard
+  Prometheus (prometheus)
+  Tempo (tempo)
+  dashboard: Application (Kubernetes)  uid=devops-app-k8s
+
+Tempo: the five most recent traces of the service
+  37001c80fe1ef2efc507fea04df826e  devops-task  GET /
+  43b8287ed353224cd76b2a4686cbe14  devops-task  GET /
+  3e5033c3ecf444bf76bd690a5d8e68f  devops-task  GET /
+  e8d848c5fa548510da4615207b09c38c  devops-task  GET /
+  64b965908842d691d67dbc0ad8b32a6b  devops-task  GET /
+
+One request, followed from its log line to its trace
+  $ kubectl -n devops-task logs -l app.kubernetes.io/name=devops-task | grep e44e44f81058b2c863c83b68bd834dca
+  {"time":"2026-12-14T17:19:22.178294699Z","msg":"http_request","method":"GET","route":"/","status":200,"duration_ms":0.047,"request_id":"1c7bc70cf86f6b5fdb96271cb3530311","trace_id":"e44e44f81058b2c863c83b68bd834dca"}
+  $ curl tempo:3200/api/traces/e44e44f81058b2c863c83b68bd834dca
+  resource: deployment.environment.name=local, service.name=devops-task, service.version=1.2.0
+  span:     name=GET / kind=SPAN_KIND_SERVER
+            http.request.method=GET
+            url.path=/
+            request.id=1c7bc70cf86f6b5fdb96271cb3530311
+            http.response.status_code=200
