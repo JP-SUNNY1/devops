@@ -1,0 +1,57 @@
+Two deliberate failures on staging, each started by hand through the Deploy workflow.
+Both runs are red on purpose. Lines copied from the job logs; timestamps removed.
+
+===== 1. Rolled back by the deploy script on the instance =====
+GitHub Actions run 49300406120 (environment staging, image tag test-nosmoke)
+https://github.com/JP-SUNNY1/devops/actions/runs/49300406120
+test-nosmoke is a deliberately broken image: its container reports itself healthy,
+so it passes the pre-flight check, but nothing in it listens on the app port.
+
+tunnel ready: localhost:4566 -> 127.0.0.1:4566 on the server
+tunnel ready: localhost:18080 -> 127.0.0.1:30000 on the server
+assumed arn:aws:iam::000000000000:role/devops-task-github-deploy for 15 minutes
+[ssm-deploy] target instance: i-818cacaf2fd703bb2 (staging)
+[ssm-deploy] command id: 171946dc-fbd7-4c86-b658-648696b99de6
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:test-nosmoke
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-f37b23e
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] smoke test FAILED for localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:test-nosmoke; last log lines:
+[deploy] rolling back to localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-f37b23e
+[deploy] DEPLOY_RESULT=rolled_back (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-f37b23e)
+[ssm-deploy] status=Failed exit_code=1
+[ssm-deploy] release of test-nosmoke FAILED; the previous version was kept or restored
+
+===== 2. Rolled back by the workflow, after the smoke test from the runner failed =====
+GitHub Actions run 49303792343 (environment staging, image tag 1.1.0, expected version 9.9.9)
+https://github.com/JP-SUNNY1/devops/actions/runs/49303792343
+1.1.0 is a good image, so the instance accepts it. The stated version is one it
+cannot report, so the smoke test fails and the workflow releases the previous image again.
+
+tunnel ready: localhost:4566 -> 127.0.0.1:4566 on the server
+tunnel ready: localhost:18080 -> 127.0.0.1:30000 on the server
+assumed arn:aws:iam::000000000000:role/devops-task-github-deploy for 15 minutes
+[ssm-deploy] target instance: i-818cacaf2fd703bb2 (staging)
+[ssm-deploy] command id: ca822054-7827-4e73-ad3b-cdb1c4beeaf7
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.1.0
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-69c6b81
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] DEPLOY_RESULT=success (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.1.0)
+[ssm-deploy] status=Success exit_code=0
+[ssm-deploy] release of 1.1.0 succeeded
+health: ok (attempt 1)
+root:   {"message":"Hello from DevOps Task!","status":"running","version":"1.1.0"}
+FAIL: version is '1.1.0', expected '9.9.9'
+##[error]Process completed with exit code 1.
+##[error]smoke test failed after releasing 1.1.0; rolling back
+[ssm-deploy] target instance: i-818cacaf2fd703bb2 (staging)
+[ssm-deploy] command id: 1a377c32-9f8a-4ec7-bccc-3163559da6af
+[deploy] rollback requested: releasing sha-69c6b81 again
+[deploy] requested image: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-69c6b81
+[deploy] currently running: localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:1.1.0
+[deploy] image pulled
+[deploy] pre-flight passed
+[deploy] DEPLOY_RESULT=success (running localhost.floci.io:4566/000000000000/us-east-1/devops-task/go:sha-69c6b81)
+[ssm-deploy] status=Success exit_code=0
+[ssm-deploy] rollback succeeded

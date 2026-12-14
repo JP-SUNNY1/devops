@@ -372,7 +372,24 @@ locally against the emulator:
   [`deploy-rolled-back.txt`](docs/evidence/deploy-rolled-back.txt),
   [`deploy-manual-rollback.txt`](docs/evidence/deploy-manual-rollback.txt).
 
-<!-- PIPELINE-EVIDENCE: links to the first pull request run and the first release run go here. -->
+Then the workflows ran on GitHub, against the emulator on the test server:
+
+| What | Run | Result |
+|------|-----|--------|
+| Pull request checks, first run ([#7](https://github.com/JP-SUNNY1/devops/pull/7)) | [49273814403](https://github.com/JP-SUNNY1/devops/actions/runs/49273814403) | all five jobs green; Trivy found no CRITICAL in either image |
+| First release, on merging #7 | [49274146148](https://github.com/JP-SUNNY1/devops/actions/runs/49274146148) | multi-arch image pushed as `sha-b7daad4`, deployed to staging, then production |
+| Release of 1.1.0 ([#9](https://github.com/JP-SUNNY1/devops/pull/9)) | [49301137418](https://github.com/JP-SUNNY1/devops/actions/runs/49301137418) | tags `sha-5f01208` and `1.1.0` pushed; both environments answer `"version":"1.1.0"`. Excerpt: [`pipeline-release.txt`](docs/evidence/pipeline-release.txt) |
+| Broken image released to staging by hand | [49300406120](https://github.com/JP-SUNNY1/devops/actions/runs/49300406120) | red on purpose: the smoke test **on the instance** failed, the deploy script rolled back by itself and the previous version kept serving |
+| Good image released to staging by hand, with an expected version it cannot report | [49303792343](https://github.com/JP-SUNNY1/devops/actions/runs/49303792343) | red on purpose: the smoke test **from the runner** failed, the workflow's rollback step released the previous image again |
+
+Excerpts of both failed runs are in
+[`pipeline-rollback.txt`](docs/evidence/pipeline-rollback.txt). Between them
+they exercise the two rollback layers described under
+[Deployment and rollback strategy](#deployment-and-rollback-strategy).
+
+GitHub deletes run logs after 90 days, which is why the excerpts are kept in
+the repository. Pull requests #1 to #6 have no checks: they were merged
+before the workflow file existed, since the pipeline arrived with #7.
 
 ## Step 3: Terraform
 
@@ -893,9 +910,10 @@ make rollback ENV=production              # the tag that ran before this one
 make deploy   ENV=production TAG=sha-3f2a9c1   # any earlier tag
 ```
 
-or the *Deploy* workflow in GitHub with the environment and tag. Because
-tags are immutable and ECR keeps the last 30 images, an old tag is always
-the image it was.
+or the *Deploy* workflow in GitHub with the environment and tag, and
+optionally the version the app must report afterwards. Because tags are
+immutable and ECR keeps the last 30 images, an old tag is always the image
+it was.
 
 **All four outcomes were exercised** against the emulated production
 instance:
@@ -906,6 +924,10 @@ instance:
 | image that never becomes healthy | rejected at pre-flight, previous version kept | [`deploy-rejected.txt`](docs/evidence/deploy-rejected.txt) |
 | image healthy in pre-flight but not serving | swapped, failed the check, **rolled back automatically** | [`deploy-rolled-back.txt`](docs/evidence/deploy-rolled-back.txt) |
 | `make rollback` | previous tag released again | [`deploy-manual-rollback.txt`](docs/evidence/deploy-manual-rollback.txt) |
+
+Both automatic rollbacks, the one on the instance and the one sent by the
+pipeline, were then triggered on purpose in GitHub runs against staging:
+[`pipeline-rollback.txt`](docs/evidence/pipeline-rollback.txt).
 
 **Honest limits.** With one instance per environment, the swap in step 3 is
 a brief interruption (about a second): the old container must release the
