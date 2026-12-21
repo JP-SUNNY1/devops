@@ -10,7 +10,7 @@ name: floci
 
 services:
   floci:
-    image: floci/floci:2.6.0
+    image: floci/floci:2.7.0
     ports:
       # Bound to loopback only. Floci has no authentication and controls the
       # Docker daemon, so its API must never be reachable from the network.
