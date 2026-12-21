@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # ---- Stage 2: runtime --------------------------------------------------------
 # distroless/nodejs contains the Node.js runtime and its libraries only: no
 # shell, no npm, no package manager.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661
 
 ARG VERSION=dev
 ARG COMMIT=unknown
