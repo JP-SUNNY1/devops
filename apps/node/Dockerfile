@@ -6,7 +6,7 @@
 # native platform and multi-arch builds need no emulation.
 # Pinned by tag AND digest: the tag is for humans, the digest guarantees the
 # exact same bytes on every build.
-FROM --platform=$BUILDPLATFORM node:26.15.0-alpine3.25@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS deps
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS deps
 
 WORKDIR /app
 
