@@ -94,7 +94,7 @@ services:
   # Per-container metrics (CPU, memory, network of every container).
   cadvisor:
     <<: *hardening
-    image: ghcr.io/google/cadvisor:v0.61.1
+    image: ghcr.io/google/cadvisor:v0.62.0
     command:
       # Only Docker containers, not every cgroup on the host.
       - --docker_only=true
@@ -155,7 +155,7 @@ services:
   # logs and pushes them to Loki.
   alloy:
     <<: *hardening
-    image: grafana/alloy:v1.22.1
+    image: grafana/alloy:v1.23.0
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345
@@ -189,7 +189,7 @@ services:
   # --- visualisation --------------------------------------------------------------
   grafana:
     <<: *hardening
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     environment:
       # Credentials come from .env (git-ignored). ":?" makes Compose refuse
       # to start with a clear message if they are missing, instead of
